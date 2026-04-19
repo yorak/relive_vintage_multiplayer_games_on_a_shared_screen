@@ -1,0 +1,20 @@
+[package]
+name              = "spacewar_frontend"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description       = "Spacewar! 4.8 frontend — game loop, HUD, title/game-over screens, generic over window backend."
+
+[features]
+default   = ["music", "stars", "phosphor"]
+music     = ["dep:spacewar_music"]
+stars     = ["spacewar_core/stars"]
+phosphor  = ["dep:spacewar_phosphor"]
+
+[dependencies]
+ibm437            = { version = "0.4", default-features = false, features = ["framebuffer", "regular8x8", "bold8x8"] }
+spacewar_core     = { path = "../spacewar_core", default-features = false }
+spacewar_raw      = { path = "../spacewar_raw" }
+spacewar_phosphor = { path = "../spacewar_phosphor", optional = true }
+spacewar_music    = { path = "../spacewar_music", optional = true }

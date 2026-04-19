@@ -1,0 +1,44 @@
+[workspace]
+members = [
+    "spacewar_core",
+    "spacewar_phosphor",
+    "spacewar_raw",
+    "spacewar_synth",
+    "spacewar_music",
+    "spacewar_frontend",
+    "spacewar_minifb",
+    "spacewar_softbuffer",
+]
+# spacewar_music_c64 requires the mos toolchain (rust-mos + mos-hardware).
+# Build it explicitly: cargo build -p spacewar_music_c64 --target mos-c64-none
+exclude = ["spacewar_music_c64"]
+default-members = ["spacewar_minifb"]
+resolver = "2"
+
+[workspace.package]
+version    = "1.0.0"
+edition    = "2021"
+license    = "CC0-1.0"
+authors    = ["Sebasien Bechet"]
+repository = "https://github.com/sbechet/spacewar"
+
+# ─────────────────────────────────────────────────────────────────────
+# Workspace layout
+#
+#   spacewar_core         no_std, zero-dep game logic + physics
+#   spacewar_phosphor     no_std+alloc, CRT phosphor Display proxy
+#   spacewar_raw          no_std+alloc, lightweight raw-dot Display proxy
+#   spacewar_synth        no_std+alloc, Harmony Compiler synthesis engine
+#   spacewar_music        std, cpal audio backend for spacewar_synth
+#   spacewar_music_c64    no_std+alloc, SID chip backend for spacewar_synth
+#   spacewar_frontend     no_std+alloc, shared game loop / HUD / screens
+#   spacewar_minifb       std, minifb desktop backend      (bin: spacewar)
+#   spacewar_softbuffer   std, softbuffer+winit backend     (bin: spacewar)
+# ─────────────────────────────────────────────────────────────────────
+
+[profile.release]
+lto           = true
+codegen-units = 1
+opt-level     = 3
+strip         = true
+panic         = "abort"

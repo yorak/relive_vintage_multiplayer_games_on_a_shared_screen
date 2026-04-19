@@ -1,0 +1,18 @@
+bach bwv578 fugue gm 2025/
+
+1  rt1
+2  rt1
+3  rt1
+4  rt1
+5  rt1
+6  rt1
+7  rt1
+8  rt1
+9  rt1
+10 rt1
+11 rt1
+12 rt1
+13 D3t2 A3t4 rt8 A3t8
+14 Bb3t8 A3t8 G3t8 F3t8 E3t8 F3t8 G3t8 E3t8
+15 F3t4 E3t4 D3t2
+16 D3t2 G2t2
