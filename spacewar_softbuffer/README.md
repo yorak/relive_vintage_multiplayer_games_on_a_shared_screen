@@ -17,7 +17,7 @@ cargo run --release -p spacewar_softbuffer                        # all features
 cargo run --release -p spacewar_softbuffer --no-default-features  # raw, no music
 
 # Install (produces the `spacewar` binary)
-cargo install --git https://github.com/sbechet/spacewar spacewar_softbuffer
+cargo install --git https://codeberg.org/sbechet/spacewar spacewar_softbuffer
 spacewar
 ```
 

@@ -16,8 +16,8 @@ cargo run --release
 cargo run --release -p spacewar_softbuffer
 
 # Install from git (choose one)
-cargo install --git https://github.com/sbechet/spacewar spacewar              # minifb
-cargo install --git https://github.com/sbechet/spacewar spacewar_softbuffer    # softbuffer (Mac)
+cargo install --git https://codeberg.org/sbechet/spacewar spacewar              # minifb
+cargo install --git https://codeberg.org/sbechet/spacewar spacewar_softbuffer    # softbuffer (Mac)
 spacewar
 ```
 

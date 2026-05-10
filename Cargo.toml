@@ -20,7 +20,7 @@ version    = "1.0.0"
 edition    = "2021"
 license    = "CC0-1.0"
 authors    = ["Sebasien Bechet"]
-repository = "https://github.com/sbechet/spacewar"
+repository = "https://codeberg.org/sbechet/spacewar"
 
 # ─────────────────────────────────────────────────────────────────────
 # Workspace layout
