@@ -1,5 +1,5 @@
 // Dependency-free unit tests of the pure cores.
-#include "metrics.h"
+#include "trial.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -14,16 +14,17 @@ static void pong_encoder_matches_the_board(void) {
     static const int EXPECT[8] = { -3, -2, -1, 0, 0, 1, 2, 3 }; // loads 13,12,11,10,10,9,8,7
     for (int line = 0; line < PONG_PAD_H; line++) CHECK(pong_deflect(line, line) == EXPECT[line >> 1]);
     CHECK(pong_deflect(0, -40) == -3 && pong_deflect(0, 40) == -2); // the A6 wiring quirk
-    CHECK(pong_speed(3) == 2 && pong_speed(4) == 3 && pong_speed(11) == 3 && pong_speed(12) == 4);
+    const PongRules *r = &PONG_ORIGINAL;
+    CHECK(pong_speed(r, 3) == 2 && pong_speed(r, 4) == 3 && pong_speed(r, 11) == 3 && pong_speed(r, 12) == 4);
 }
 static void pong_miss_scores_and_loser_receives(void) {
-    PongState s = pong_init(1, 2);
+    PongState s = pong_init(1, 2, PONG_ORIGINAL);
     s.serve_wait = 0; s.dir = -1; s.vy = 0; s.ball_y = 200; s.pad_y[0] = 16;
     while (!s.score[1]) s = pong_step(s, &IDLE);
-    CHECK(s.score[0] == 0 && s.dir == -1 && s.hits == 0 && s.serve_wait == PONG_SERVE_TICKS);
+    CHECK(s.score[0] == 0 && s.dir == -1 && s.hits == 0 && s.serve_wait == PONG_ORIGINAL.serve_ticks);
 }
 static void pong_paddle_cannot_reach_the_top(void) {
-    PongState s = pong_init(1, 2);
+    PongState s = pong_init(1, 2, PONG_ORIGINAL);
     Pads up = { 0 };
     up.seat[0].ly = -1;
     for (int i = 0; i < 200; i++) s = pong_step(s, &up);
@@ -31,7 +32,7 @@ static void pong_paddle_cannot_reach_the_top(void) {
 }
 static void pong_teams_are_mirror_symmetric(void) {
     for (uint32_t g = 0; g < 40; g++) {
-        PongState a = pong_init(g, 6), b = a;
+        PongState a = pong_init(g, 6, pong_rules(6)), b = a;
         b.dir = -a.dir;
         while (!pong_summary(&a).over) {
             Pads p = { 0 }, q = { 0 };
@@ -44,9 +45,21 @@ static void pong_teams_are_mirror_symmetric(void) {
     }
 }
 
+static void pong_seats_odd_crews(void) {
+    for (int seats = 3; seats <= 5; seats += 2) {
+        const PongState s = pong_init(1, seats, pong_rules(seats));
+        const Summary m = pong_summary(&s);
+        int left = 0;
+        for (int i = 0; i < seats; i++) left += m.team_of[i] == 0;
+        CHECK(s.seats == seats && left == seats / 2 + 1);
+        CHECK(pong_pad_height(&s, 0) == PONG_PAD_H && pong_pad_height(&s, 1) > PONG_PAD_H);
+    }
+}
+
 // ---- Maze ----
+static const MazeRules RULES = { .target = 9, .shot_ticks = MAZE_SHOT_TICKS, .bounty = 2, .spawn_tries = 1 };
 static MazeState corridor(void) { // column 1 runs open from row 1 to row 16
-    MazeState s = maze_init(3, 2);
+    MazeState s = maze_init(3, 2, RULES);
     s.p[0].pose = (MazePose){ 1, 1, SOUTH };
     s.p[1].pose = (MazePose){ 1, 6, NORTH };
     return s;
@@ -97,12 +110,22 @@ static void maze_forward_repeats(void) {
     CHECK(s.p[0].pose.y == 1 + 3);
 }
 
+static void bounty_needs_a_clear_lead(void) {
+    CHECK(clear_leader((int[]){ 3, 1 }, 2, 2) == 0 && clear_leader((int[]){ 2, 1 }, 2, 2) == -1);
+    CHECK(clear_leader((int[]){ 1, 4, 4 }, 3, 1) == -1 && clear_leader((int[]){ 1, 2, 5 }, 3, 3) == 2);
+    MazeState s = corridor();
+    s.p[1].score = 2;
+    s = hold(s, BTN_CROSS, 0, 1);
+    s = hold(s, 0, 0, MAZE_SHOT_TICKS);
+    CHECK(s.p[0].score == 2 && s.p[0].kills == 1);
+}
+
 // ---- Empire ----
 static EmpireState duel(void) {
-    EmpireState s = empire_init(5, 2);
-    s.ship[0].pos = (Vec){ 400, 500 }; s.ship[1].pos = (Vec){ 600, 500 };
+    EmpireState s = empire_init(5, 2, empire_rules(2));
+    s.ship[0].pos = (Vec){ 300, 200 }; s.ship[1].pos = (Vec){ 420, 200 };
     for (int i = 0; i < 2; i++) s.ship[i].grace = 0;
-    s.ship[0].heading = 0;
+    s.ship[0].heading = s.ship[0].course = 0;
     return s;
 }
 static void empire_keeps_momentum_and_caps_speed(void) {
@@ -113,16 +136,28 @@ static void empire_keeps_momentum_and_caps_speed(void) {
     s = empire_step(s, &IDLE);
     CHECK(fabsf(s.ship[0].vel.x - EMPIRE_RACES[0].speed) < 0.1f); // no drag
 }
+static void empire_course_turns_the_ship_not_its_momentum(void) {
+    EmpireState s = duel();
+    s.ship[0].vel = (Vec){ 50, 0 };
+    const Pads north = { .seat = { { .ly = -1 } } };
+    s = empire_step(s, &north);
+    CHECK(s.ship[0].heading > 0 && s.ship[0].heading < 10);  // turns at a limited rate
+    for (int i = 0; i < 60; i++) s = empire_step(s, &IDLE);  // and finishes the turn by itself
+    CHECK(fabsf(s.ship[0].heading - 90) < 0.01f && fabsf(s.ship[0].vel.x - 50) < 0.01f && fabsf(s.ship[0].vel.y) < 0.01f);
+    const Pads bow = { .seat = { { .held = BTN_CIRCLE } } };
+    s = empire_step(s, &bow);
+    CHECK(s.ship[0].vel.y > 0); // the bow thruster pushes backwards
+}
 static void empire_torpedo_hits_and_splashes(void) {
     EmpireState s = duel();
     const Pads fire = { .seat = { { .held = BTN_R1 } } };
     s = empire_step(s, &fire);
-    for (int i = 0; i < EMPIRE_TORP_TICKS; i++) s = empire_step(s, &IDLE);
+    for (int i = 0; i < s.rules.torp_ticks; i++) s = empire_step(s, &IDLE);
     CHECK(s.ship[1].damage > 20 && s.ship[1].last_foe == 0 && s.ship[0].damage == 0);
     s = duel();
     s.ship[1].damage = 90;
     s = empire_step(s, &fire);
-    for (int i = 0; i < EMPIRE_TORP_TICKS; i++) s = empire_step(s, &IDLE);
+    for (int i = 0; i < s.rules.torp_ticks; i++) s = empire_step(s, &IDLE);
     CHECK(s.score[0] == 1 && s.ship[1].deaths == 1 && s.ship[1].respawn > 0);
 }
 static void empire_own_goals_score_nothing(void) {
@@ -142,8 +177,8 @@ static void games_are_pure_finite_and_playable(void) {
     const float skill[MAX_SEATS] = { .3f, .9f, .5f, .7f, .1f, .6f };
     for (int id = 0; id < GAME_COUNT; id++)
         for (int seats = 2; seats <= MAX_SEATS; seats++) {
-            const GameState a = game_init((GameId)id, 9, seats);
-            CHECK(game_seats(&a) == (GAMES[id].even_seats ? seats + seats % 2 : seats));
+            const GameState a = game_init((GameId)id, 9, seats, NULL);
+            CHECK(game_seats(&a) == seats);
             GameState copy;
             memcpy(&copy, &a, sizeof a);
             Pads in = { 0 };
@@ -151,14 +186,14 @@ static void games_are_pure_finite_and_playable(void) {
             const GameState n1 = game_step(&a, &in), n2 = game_step(&a, &in);
             CHECK(!memcmp(&copy, &a, sizeof a));
             CHECK(game_tick(&n1) == 1 && game_tick(&n2) == 1);
-            const MatchTrace m1 = play_match((GameId)id, 77, seats, skill), m2 = play_match((GameId)id, 77, seats, skill);
+            const MatchTrace m1 = play_match((GameId)id, 77, seats, NULL, skill), m2 = play_match((GameId)id, 77, seats, NULL, skill);
             CHECK(m1.seconds == m2.seconds && m1.winner == m2.winner && m1.seconds > 5);
         }
 }
 static void random_input_never_breaks_a_game(void) {
     for (int id = 0; id < GAME_COUNT; id++) {
         uint32_t rng = 42;
-        GameState s = game_init((GameId)id, 4, MAX_SEATS);
+        GameState s = game_init((GameId)id, 4, MAX_SEATS, NULL);
         for (int t = 0; t < 20000 && !game_summary(&s).over; t++) {
             Pads in = { 0 };
             for (int i = 0; i < MAX_SEATS; i++)
@@ -195,9 +230,19 @@ static void bot_skill_pays(void) {
     for (int id = 0; id < GAME_COUNT; id++) {
         int wins = 0;
         const float skill[MAX_SEATS] = { .8f, .4f };
-        for (uint32_t g = 0; g < 40; g++) wins += play_match((GameId)id, hash_u32(g), 2, skill).winner == 0;
+        for (uint32_t g = 0; g < 40; g++) wins += play_match((GameId)id, hash_u32(g), 2, NULL, skill).winner == 0;
         CHECK(wins > 24);
     }
+}
+static void tuning_history_ends_at_the_shipped_rules(void) {
+    for (int id = 0; id < GAME_COUNT; id++)
+        for (int seats = 2; seats <= MAX_SEATS; seats++) {
+            int last = 0;
+            for (int i = 0; i < STEP_COUNT; i++)
+                if (STEPS[i].id == (GameId)id && STEPS[i].kept) last = i;
+            const GameRules replayed = rules_after((GameId)id, seats, last), shipped = game_rules((GameId)id, seats);
+            CHECK(!memcmp(&replayed, &shipped, sizeof shipped));
+        }
 }
 static void flow_adapts(void) {
     CHECK(flow_next_skill(0.5f, true, 1) > 0.5f && flow_next_skill(0.5f, false, 1) < 0.5f);
@@ -209,12 +254,15 @@ int main(void) {
     pong_miss_scores_and_loser_receives();
     pong_paddle_cannot_reach_the_top();
     pong_teams_are_mirror_symmetric();
+    pong_seats_odd_crews();
     maze_obeys_the_listing();
     maze_shot_takes_two_seconds();
     maze_shot_can_be_dodged();
     maze_peeking_is_not_seen_by_others();
     maze_forward_repeats();
+    bounty_needs_a_clear_lead();
     empire_keeps_momentum_and_caps_speed();
+    empire_course_turns_the_ship_not_its_momentum();
     empire_torpedo_hits_and_splashes();
     empire_own_goals_score_nothing();
     empire_map_wraps();
@@ -222,6 +270,7 @@ int main(void) {
     random_input_never_breaks_a_game();
     metrics_follow_the_paper();
     bot_skill_pays();
+    tuning_history_ends_at_the_shipped_rules();
     flow_adapts();
     printf("%d checks, %d failures\n", checks, failures);
     return failures != 0;

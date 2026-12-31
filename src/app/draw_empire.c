@@ -1,103 +1,112 @@
 #include "draw.h"
 #include <math.h>
+#include <stdio.h>
+#include <string.h>
 
-static const float OX = (CANVAS_W - EMPIRE_W) / 2.0f, OY = (CANVAS_H - EMPIRE_H) / 2.0f;
+// Everything here is in PLATO dots, on or off. Title and message lines above, readouts at
+// the sides in the wording of Empire III.
+enum { SIDE = (DOTS_W - EMPIRE_W) / 2, TOP = DOTS_H - EMPIRE_H, HEADINGS = 16 };
 
-// Ship outlines as polylines, nose to the right; { 99, 99 } lifts the pen.
-#define PEN_UP { 99, 99 }
-static const Vector2 HULLS[EMPIRE_RACE_COUNT][16] = {
-    { { 16, 0 }, { 11, -7 }, { 3, -7 }, { -1, 0 }, { 3, 7 }, { 11, 7 }, { 16, 0 }, PEN_UP, { -1, 0 }, { -9, 0 }, { -9, -7 }, { -17, -7 }, PEN_UP, { -9, 0 }, { -9, 7 }, { -17, 7 } },
-    { { 15, 0 }, { 4, -5 }, { -10, -17 }, { -7, -5 }, { -14, 0 }, { -7, 5 }, { -10, 17 }, { 4, 5 }, { 15, 0 } },
-    { { 17, 0 }, { -12, -8 }, { -6, 0 }, { -12, 8 }, { 17, 0 } },
-    { { 14, 0 }, { 0, -11 }, { -14, 0 }, { 0, 11 }, { 14, 0 }, PEN_UP, { 5, 0 }, { -5, 0 } },
-    { { 17, 0 }, { 12, -4 }, { 8, 0 }, { 12, 4 }, { 17, 0 }, PEN_UP, { 8, 0 }, { -8, 0 }, PEN_UP, { -14, -14 }, { -6, -9 }, { -8, 0 }, { -6, 9 }, { -14, 14 } },
-};
+static void dot(int x, int y, Color c) {
+    if (x > SIDE && x < SIDE + EMPIRE_W && y > TOP && y < DOTS_H) DrawRectangle(x, y, 1, 1, c);
+}
 
-static Vector2 on_screen(Vec p) { return (Vector2){ OX + p.x, OY + p.y }; }
+static bool inked(const ShipSprite *s, float x, float y) {
+    const int col = (int)floorf(x + (float)s->w / 2), row = (int)floorf(y + (float)s->h / 2);
+    return col >= 0 && row >= 0 && col < s->w && row < s->h && s->rows[row][col] == '#';
+}
 
-static void hull(int race, Vector2 at, float heading, float scale, Color c) {
-    const float a = -heading * DEG2RAD, co = cosf(a) * scale, si = sinf(a) * scale;
-    bool pen = false;
-    Vector2 last = { 0 };
-    for (int i = 0; i < 16; i++) {
-        const Vector2 h = HULLS[race][i];
-        if (i && h.x == 0 && h.y == 0) break; // unused tail
-        if (h.x == 99) { pen = false; continue; }
-        const Vector2 p = { at.x + h.x * co - h.y * si, at.y + h.x * si + h.y * co };
-        if (pen) DrawLineEx(last, p, 2, c);
-        last = p;
-        pen = true;
-    }
+// The terminal could only show loaded characters, so ships turn in steps.
+static void ship_at(const ShipSprite *s, int x, int y, float heading, Color c) {
+    const float a = roundf(heading * HEADINGS / 360) * 2 * PI / HEADINGS, co = cosf(a), si = sinf(a);
+    for (int dy = -15; dy < 15; dy++)
+        for (int dx = -15; dx < 15; dx++) {
+            int hits = 0;
+            for (int k = 0; k < 4; k++) {
+                const float px = (float)dx + 0.25f + 0.5f * (float)(k & 1), py = (float)dy + 0.25f + 0.5f * (float)(k >> 1);
+                hits += inked(s, px * co - py * si, px * si + py * co);
+            }
+            if (hits >= 2) dot(x + dx, y + dy, c);
+        }
 }
 
 static void ship(const EmpireState *s, const Cast *c, int seat) {
     const EmpireShip *v = &s->ship[seat];
     const int team = empire_team(s, seat);
-    if (v->respawn) return;
-    const Color tint = v->grace && s->tick / 6 % 2 ? Fade(SEAT_COLOR[team], 0.35f) : SEAT_COLOR[team];
+    if (v->respawn || (v->grace && s->tick / 8 % 2)) return;
+    const Color ink = tinted(c, team, PLASMA);
     for (int ix = -1; ix <= 1; ix++) // ghosts, so that crossing an edge looks continuous
         for (int iy = -1; iy <= 1; iy++) {
-            const Vector2 at = on_screen((Vec){ v->pos.x + (float)ix * EMPIRE_W, v->pos.y + (float)iy * EMPIRE_H });
-            if (at.x < OX - 40 || at.y < OY - 40 || at.x > OX + EMPIRE_W + 40 || at.y > OY + EMPIRE_H + 40) continue;
-            if (v->thrusting) {
-                const float a = -v->heading * DEG2RAD, f = 24 + (float)(s->tick % 4) * 3;
-                DrawLineEx((Vector2){ at.x - 17 * cosf(a), at.y - 17 * sinf(a) },
-                           (Vector2){ at.x - f * cosf(a), at.y - f * sinf(a) }, 3, PLASMA);
+            const int x = SIDE + (int)v->pos.x + ix * EMPIRE_W, y = TOP + (int)v->pos.y + iy * EMPIRE_H;
+            if (x < SIDE - 40 || y < TOP - 30 || x > SIDE + EMPIRE_W + 40 || y > DOTS_H + 30) continue;
+            ship_at(&PLATO_SHIPS[team], x, y, v->heading, ink);
+            if (v->thrust) {
+                const float a = v->heading * DEG2RAD, back = v->thrust > 0 ? -1 : 1, r = 14 + (float)(s->tick / 3 % 4);
+                for (int k = 0; k < 3; k++) dot(x + (int)(back * (r + 2 * (float)k) * cosf(a)), y - (int)(back * (r + 2 * (float)k) * sinf(a)), ink);
             }
-            hull(team, at, v->heading, 1.15f, tint);
-            text_centred(seat_name(c, seat), (int)at.x, (int)at.y + 24, 20, tint);
-            if (v->damage >= 1) text_centred(TextFormat("%d%%", (int)v->damage), (int)at.x, (int)at.y - 42, 20,
-                                             v->damage > 60 ? RED : Fade(PLASMA, 0.9f));
+            if (ix || iy) continue;
+            const int gap = PLATO_SHIPS[team].w / 2 + 4;
+            const int lx = x + gap > SIDE + EMPIRE_W - 9 ? x - gap - 8 : x + gap, ly = clampi(y - 8, TOP + 1, DOTS_H - 14);
+            plato_text((Pen){ (float)lx, (float)ly, 1 }, TextFormat("%d", seat + 1), ink); // its object number
+            if (c->colour && v->damage >= 1)
+                plato_centred((Pen){ (float)x, (float)clampi(y - 28, TOP + 1, DOTS_H - 16), 1 }, TextFormat("%d%%", (int)v->damage), ink);
         }
 }
 
-static void panel(const EmpireState *s, const Cast *c, int team) {
-    const int x = team % 2 ? (int)(OX + EMPIRE_W) + 14 : 14, y = 40 + team / 2 * 340;
-    const Color tint = SEAT_COLOR[team];
-    DrawText(EMPIRE_RACES[team].name, x, y, 24, tint);
-    DrawText(TextFormat("%d", s->score[team]), x, y + 28, 80, tint);
-    int row = 0;
-    for (int i = 0; i < s->seats; i++) {
-        if (empire_team(s, i) != team) continue;
-        const EmpireShip *v = &s->ship[i];
-        const int top = y + 116 + 62 * row++;
-        DrawText(TextFormat("%s  %d kills", seat_name(c, i), v->kills), x, top, 20, tint);
-        DrawRectangleLines(x, top + 26, 160, 14, Fade(tint, 0.6f));
-        DrawRectangle(x + 2, top + 28, (int)(156 * (v->respawn ? 0 : 1 - v->damage / 100)), 10, tint);
+static void readout(const EmpireState *s, const Cast *c, int seat) {
+    const EmpireShip *v = &s->ship[seat];
+    const int team = empire_team(s, seat), thrust = v->thrust > 0 ? 9 : v->thrust < 0 ? -5 : 0; // Empire III's 9 : 5
+    const Color ink = tinted(c, team, PLASMA);
+    Pen p = { seat % 2 ? SIDE + EMPIRE_W + 1 : 0, (float)(TOP + 4 + seat / 2 * 158), 1 };
+    const int x = (int)p.x, y = (int)p.y;
+#define ROW(...) (plato_text(p, TextFormat(__VA_ARGS__), ink), p.y += 16)
+    ROW("%-5s%5s", seat_name(c, seat), v->respawn ? "lost" : "");
+    ROW("%s", EMPIRE_RACES[team].name);
+    ROW("KILLS %4d", v->kills);
+    ROW("VX  %6d", (int)v->vel.x);
+    ROW("VY  %6d", (int)-v->vel.y);
+    ROW("THR %6d", thrust);
+    ROW("DIR %6d", (int)v->heading);
+    ROW("DMG %5d%%", v->respawn ? 100 : (int)v->damage);
+#undef ROW
+    DrawRectangle(x, y + 132, 80, 1, ink);
+    DrawRectangle(x, y + 133, (int)(80 * (v->respawn ? 0 : 1 - v->damage / 100)), 6, ink);
+}
+
+static void blast(const EmpireState *s, int i) {
+    const EmpireBlast *b = &s->blast[i];
+    const float life = (float)b->ticks / (EMPIRE_BLAST_TICKS * (b->big ? 2.0f : 1.0f)), grown = 1 - life;
+    const int x = SIDE + (int)b->pos.x, y = TOP + (int)b->pos.y;
+    for (uint32_t k = 0; k < (b->big ? 160u : 48u); k++) {
+        const float a = unit(hash3((uint32_t)i, k, 3)) * 2 * PI, r = sqrtf(unit(hash3((uint32_t)i, k, 4))) * grown * s->rules.splash * (b->big ? 1.3f : 0.9f);
+        if (unit(hash3((uint32_t)i, k, 5)) < life * 1.5f) dot(x + (int)(cosf(a) * r), y + (int)(sinf(a) * r), PLASMA);
     }
+    for (int k = 0; k < 40; k++) // the reach of the splash
+        dot(x + (int)(cosf((float)k * PI / 20) * grown * s->rules.splash), y + (int)(sinf((float)k * PI / 20) * grown * s->rules.splash), PLASMA);
 }
 
 void draw_empire(const EmpireState *s, const Cast *c) {
-    BeginScissorMode((int)OX, (int)OY, EMPIRE_W, EMPIRE_H);
-    for (uint32_t i = 0; i < 220; i++)
-        DrawPixelV(on_screen((Vec){ unit(hash3(s->seed, i, 1)) * EMPIRE_W, unit(hash3(s->seed, i, 2)) * EMPIRE_H }), Fade(PLASMA, 0.8f));
-    for (int k = 0; k < EMPIRE_W; k += 16) DrawPixelV(on_screen((Vec){ (float)k, EMPIRE_SECTOR }), PLASMA);
-    for (int col = 1; col < EMPIRE_COLS; col++)
-        for (int k = 0; k < EMPIRE_H; k += 16) DrawPixelV(on_screen((Vec){ (float)(col * EMPIRE_SECTOR), (float)k }), PLASMA);
-    for (int i = 0; i < EMPIRE_COLS * EMPIRE_ROWS; i++)
-        DrawText(TextFormat("sector %d,%d", i % EMPIRE_COLS + 1, i / EMPIRE_COLS + 1), (int)OX + i % EMPIRE_COLS * EMPIRE_SECTOR + 8,
-                 (int)OY + i / EMPIRE_COLS * EMPIRE_SECTOR + 8, 20, Fade(PLASMA, 0.5f));
-    for (int i = 0; i < EMPIRE_BLASTS; i++) {
-        const EmpireBlast *b = &s->blast[i];
-        if (!b->ticks) continue;
-        const float life = (float)b->ticks / (EMPIRE_BLAST_TICKS * (b->big ? 2.0f : 1.0f));
-        const Vector2 at = on_screen(b->pos);
-        DrawCircleLinesV(at, (1 - life) * 70, Fade(PLASMA, life)); // the splash radius
-        for (uint32_t k = 0; k < (b->big ? 40u : 16u); k++) {
-            const float a = unit(hash3((uint32_t)i, k, 3)) * 2 * PI, r = unit(hash3((uint32_t)i, k, 4)) * (1 - life) * (b->big ? 110 : 60);
-            DrawRectangle((int)(at.x + cosf(a) * r), (int)(at.y + sinf(a) * r), 3, 3, Fade(PLASMA, life));
-        }
+    char line[128] = "";
+    for (int t = 0; t < s->rules.teams; t++)
+        snprintf(line + strlen(line), sizeof line - strlen(line), "%s%s %d", t ? "    " : "", EMPIRE_RACES[t].name, s->score[t]);
+    plato_centred((Pen){ DOTS_W / 2, 0, 1 }, line, PLASMA);
+    plato_text((Pen){ SIDE + 1, 0, 1 }, TextFormat("first to %d", s->rules.target), PLASMA);
+    if (s->fallen >= 0) {
+        const char *who = TextFormat("%s of the %s", seat_name(c, s->fallen), EMPIRE_RACES[empire_team(s, s->fallen)].name);
+        plato_text((Pen){ SIDE + 1, 16, 1 }, s->slayer < 0 ? TextFormat("ALL: %s destroyed", who) :
+                   TextFormat("ALL: %s destroyed %s", seat_name(c, s->slayer), who), PLASMA);
     }
-    for (int i = 0; i < EMPIRE_TORPS; i++)
-        if (s->torp[i].ticks) {
-            const Vector2 at = on_screen(s->torp[i].pos);
-            const Color tint = SEAT_COLOR[empire_team(s, s->torp[i].owner)];
-            DrawLineEx((Vector2){ at.x - 5, at.y }, (Vector2){ at.x + 5, at.y }, 2, tint);
-            DrawLineEx((Vector2){ at.x, at.y - 5 }, (Vector2){ at.x, at.y + 5 }, 2, tint);
-        }
-    for (int i = 0; i < s->seats; i++) ship(s, c, i);
-    EndScissorMode();
-    DrawRectangleLinesEx((Rectangle){ OX - 2, OY - 2, EMPIRE_W + 4, EMPIRE_H + 4 }, 2, Fade(PLASMA, 0.7f));
-    for (int t = 0; t < s->teams; t++) panel(s, c, t);
-    DrawText(TextFormat("FIRST TO %d", empire_target(s->seats)), 14, 8, 22, PLASMA);
+    DrawRectangle(SIDE, 16, EMPIRE_W, 1, PLASMA);
+    DrawRectangle(0, TOP, DOTS_W, 1, PLASMA);
+    DrawRectangle(SIDE, TOP, 1, EMPIRE_H, PLASMA);
+    DrawRectangle(SIDE + EMPIRE_W, TOP, 1, EMPIRE_H, PLASMA);
+    for (int i = 0; i < EMPIRE_BLASTS; i++)
+        if (s->blast[i].ticks) blast(s, i);
+    for (int i = 0; i < EMPIRE_TORPS; i++) {
+        if (!s->torp[i].ticks) continue;
+        const int x = SIDE + (int)s->torp[i].pos.x, y = TOP + (int)s->torp[i].pos.y;
+        const Color ink = tinted(c, empire_team(s, s->torp[i].owner), PLASMA);
+        for (int k = -2; k <= 2; k++) { dot(x + k, y, ink); dot(x, y + k, ink); }
+    }
+    for (int i = 0; i < s->seats; i++) { ship(s, c, i); readout(s, c, i); }
 }

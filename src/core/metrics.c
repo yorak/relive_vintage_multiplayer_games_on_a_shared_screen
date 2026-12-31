@@ -20,9 +20,9 @@ static float lead_of(const float eval[MAX_SEATS], int teams, int team) {
     return eval[team] - rival;
 }
 
-MatchTrace play_match(GameId id, uint32_t seed, int seats, const float skill[MAX_SEATS]) {
+MatchTrace play_match(GameId id, uint32_t seed, int seats, const GameRules *rules, const float skill[MAX_SEATS]) {
     static _Thread_local float eval[MAX_TRACE][MAX_SEATS];
-    GameState g = game_init(id, seed, seats);
+    GameState g = game_init(id, seed, seats, rules);
     const int every = GAMES[id].hz / 2;
     int samples = 0, last_leader = -1;
     long idle = 0, ticks = 0;
@@ -114,9 +114,16 @@ Quality quality_of(const MatchTrace *m, int count, float preferred) {
         q.uncertainty += u / LEAD_SAMPLES;
         if (i >= LEAD_SAMPLES / 2) q.uncertainty_late += u / (LEAD_SAMPLES / 2);
     }
+    q.balance = 1;
     for (int t = 0; t < m[0].teams; t++) {
         q.win_rate[t] /= w;
+        q.balance = fminf(q.balance, 1 - (q.win_rate[t] - fair) / (1 - fair));
         q.seat_bias = fmaxf(q.seat_bias, fabsf(q.win_rate[t] - fair) / sqrtf(fair * (1 - fair) / w));
     }
     return q;
+}
+
+float quality_index(const Quality *q) {
+    const float steady = 1 - fminf(1, q->lead_changes / 10);
+    return (q->completion + q->duration + q->uncertainty_late + q->permanence + q->balance + steady) / 6;
 }

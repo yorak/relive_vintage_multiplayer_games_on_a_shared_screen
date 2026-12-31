@@ -12,3 +12,12 @@ Summary summary_finish(Summary s, uint32_t tick, uint32_t cap) {
     s.winner = s.over && !ties ? best : -1;
     return s;
 }
+
+int clear_leader(const int *score, int count, int margin) {
+    int best = 0;
+    for (int i = 1; i < count; i++)
+        if (score[i] > score[best]) best = i;
+    for (int i = 0; i < count; i++)
+        if (i != best && score[best] - score[i] < margin) return -1;
+    return best;
+}

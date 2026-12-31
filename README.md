@@ -1,16 +1,21 @@
 # Relive: vintage multiplayer games on a shared screen
 
-Old multiplayer classics rebuilt in C and raylib for one screen and 1-6 gamepads. Bots fill the empty seats.
+Old multiplayer classics rebuilt in C and raylib for one screen and 1-6 gamepads. Alone you play against a bot; two or more
+people play each other, without bots.
 
 | Game | Original | Here |
 |---|---|---|
-| **Pong** (Atari, 1972) | 2 paddles, no CPU | 1v1 as on the board; 2v2 and 3v3 with paddles in staggered columns |
-| **Empire II** (PLATO, 1973) | up to 50 ships on an 8x8 sector map | up to 6 ships on 3x2 sectors, each one PLATO screen in size |
+| **Pong** (Atari, 1972) | 2 paddles, no CPU | 1v1 as on the board; teams of 2v1 up to 3v3 with paddles in staggered columns |
+| **Empire II** (PLATO, 1973) | up to 50 ships, one terminal each | duel, free-for-all (3, 5) or pairs (4, 6) in one sector |
 | **Maze War** (Imlac, 1974) | one display per player | split screen, original maze and rules |
 
-![Maze War](docs/img/maze.png)
 ![Empire II](docs/img/empire.png)
+![Maze War](docs/img/maze.png)
 ![Pong](docs/img/pong.png)
+
+Pictures are made the way the original displays made them: PLATO's 512 lines of orange dots with its own character set, the Imlac's vector strokes,
+and Pong's raster of clocks and lines. They are drawn for the resolution the screen is set to. Everything is monochrome like the originals;
+Triangle in the lobby turns on player colours if that is hard to follow.
 
 ## Build and run
 
@@ -24,21 +29,21 @@ cmake -S . -B build && cmake --build build -j
 build/relive
 ```
 
-`--window` starts in a window. `ctest --test-dir build` runs the tests. `build/selfplay 1000` prints the play-test table;
-configure with `-DRELIVE_APP=OFF` if you only want the tests and self-play, which need no raylib.
+`--window` starts in a window. `ctest --test-dir build` runs the tests. Configure with `-DRELIVE_APP=OFF` if you only want
+the tests and the play-testing tools, which need no raylib.
 
 ## Controls
 
-Named after the PS3 pad. In the lobby: X joins, O leaves, L1/R1 change seat, left/right pick the game, up/down the number of players, START plays.
+Named after the PS3 pad. In the lobby: X joins, O leaves, L1/R1 change seat (and so team), left/right pick the game, Triangle toggles player colours, START plays.
+If a gamepad disappears during a match, the game pauses until it is back.
 
 | | Pong | Empire II | Maze War |
 |---|---|---|---|
-| Left stick / d-pad | paddle | course | step, turn |
-| X | | thrust (or L1) | fire |
-| O | | | turn around |
+| Left stick / d-pad | paddle | set course | step, turn |
+| X | | aft thruster (or L1) | fire |
+| O | | bow thruster | turn around |
 | R1 | | torpedo (or Square) | peek right |
-| L1 | | thrust | peek left |
-| Right stick | | aim torpedoes | |
+| L1 | | aft thruster | peek left |
 | Triangle | | | map |
 
 Keyboard, for testing: WASD, Space = X, X = O, F = Square, R = Triangle, Q/E = L1/R1, 1/2 = START/SELECT; and arrows,
@@ -56,6 +61,7 @@ If a pad is not recognised, put SDL's `gamecontrollerdb.txt` in the working dire
 
 - `src/core`: pure game logic. `state = step(state, inputs)`, bots, scoring and quality measures. No raylib, globals or I/O.
 - `src/app`: input, drawing, sound and menus. Reads states and never changes the rules.
-- `src/tools/selfplay.c`, `tests`: headless play-testing and unit tests.
+- `src/tools`: play-testing. `selfplay` measures any rule set, `tuning` replays every tuning step, `plot_tuning.py` draws the plots.
+- `tests`: unit tests of the core.
 - [docs/SOURCES.md](docs/SOURCES.md): what is original, what is reconstructed, what was adapted.
-- [docs/PLAYTEST.md](docs/PLAYTEST.md): the Browne & Maire measures and what tuning changed.
+- [docs/PLAYTEST.md](docs/PLAYTEST.md): the Browne & Maire measures and how tuning moved them.

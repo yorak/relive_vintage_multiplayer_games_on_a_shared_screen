@@ -2,11 +2,11 @@
 
 const GameInfo GAMES[GAME_COUNT] = {
     [GAME_PONG] = { "PONG", "1972", "Avoid missing ball for high score",
-        "Stick or d-pad: move paddle", PONG_HZ, 120, true },
+        "Stick or d-pad: move paddle", PONG_HZ, 120 },
     [GAME_EMPIRE] = { "EMPIRE II", "1973", "Newtonian starships, splash torpedoes",
-        "Left stick: course   X / L1: thrust   Right stick: aim   R1 / Square: torpedo", EMPIRE_HZ, 120, false },
+        "Stick: set course   X: aft thruster   O: bow thruster   R1 / Square: torpedo", EMPIRE_HZ, 120 },
     [GAME_MAZE] = { "MAZE WAR", "1974", "Hunt them down before they do the same to you",
-        "D-pad: move, turn   O: about-face   L1 / R1: peek   X: fire   Triangle: map", MAZE_HZ, 120, false },
+        "D-pad: move, turn   O: about-face   L1 / R1: peek   X: fire   Triangle: map", MAZE_HZ, 120 },
 };
 
 // Dispatch once, here, and nowhere else.
@@ -16,10 +16,18 @@ const GameInfo GAMES[GAME_COUNT] = {
     case GAME_MAZE: MAZE; break; \
     default: PONG; break; }
 
-GameState game_init(GameId id, uint32_t seed, int seats) {
+GameRules game_rules(GameId id, int seats) {
+    GameRules r = { 0 };
+    const struct { GameId id; } g = { id };
+    DISPATCH(&g, r.pong = pong_rules(seats), r.empire = empire_rules(seats), r.maze = maze_rules(seats))
+    return r;
+}
+
+GameState game_init(GameId id, uint32_t seed, int seats, const GameRules *rules) {
     GameState s = { .id = id };
-    DISPATCH(&s, s.as.pong = pong_init(seed, seats), s.as.empire = empire_init(seed, seats),
-             s.as.maze = maze_init(seed, seats))
+    const GameRules r = rules ? *rules : game_rules(id, seats);
+    DISPATCH(&s, s.as.pong = pong_init(seed, seats, r.pong), s.as.empire = empire_init(seed, seats, r.empire),
+             s.as.maze = maze_init(seed, seats, r.maze))
     return s;
 }
 

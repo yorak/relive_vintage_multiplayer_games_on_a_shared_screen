@@ -43,6 +43,9 @@ static inline uint32_t rng_next(uint32_t *s) { *s += 0x9e3779b9U; return hash_u3
 static inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+// The index leading all others by at least `margin` (1 or more), or -1.
+int clear_leader(const int *score, int count, int margin);
+
 // Marks the match as ended: by target if someone reached it, else by the clock.
 Summary summary_finish(Summary s, uint32_t tick, uint32_t cap);
 #endif

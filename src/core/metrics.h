@@ -32,8 +32,13 @@ typedef struct {
     float seconds, idle;
     float seat_bias;                // worst deviation of a team's win rate from fair, in std errors
     float win_rate[MAX_SEATS];
+    float balance;                  // 1: every team wins equally often, 0: one team wins everything
 } Quality;
 
-MatchTrace play_match(GameId id, uint32_t seed, int seats, const float skill[MAX_SEATS]);
+MatchTrace play_match(GameId id, uint32_t seed, int seats, const GameRules *rules, const float skill[MAX_SEATS]);
 Quality quality_of(const MatchTrace *m, int count, float preferred_seconds);
+
+// Mean of completion, duration, late uncertainty, permanence, balance and steadiness of
+// the lead. The paper publishes no fitted weights, so the equal weights are ours.
+float quality_index(const Quality *q);
 #endif
