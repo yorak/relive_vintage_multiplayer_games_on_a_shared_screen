@@ -7,7 +7,7 @@ typedef struct { GameId game; uint32_t event; float hz, seconds; bool noise; } V
 static const Voice VOICES[] = {
     { GAME_PONG, EV_HIT, 491.7f, 0.03f, false },  { GAME_PONG, EV_WALL, 245.8f, 0.017f, false },
     { GAME_PONG, EV_SCORE, 245.8f, 0.24f, false },
-    { GAME_MAZE, EV_FIRE, 880, 0.04f, false },    { GAME_MAZE, EV_KILL, 1000, 0.25f, false },
+    { GAME_MAZE, EV_KILL, 1000, 0.25f, false },
     { GAME_EMPIRE, EV_FIRE, 300, 0.05f, false },  { GAME_EMPIRE, EV_HIT, 0, 0.12f, true },
     { GAME_EMPIRE, EV_KILL, 0, 0.6f, true },
 };

@@ -1,3 +1,6 @@
+> **This branch keeps as close to the original games as possible. [docs/FIDELITY.md](docs/FIDELITY.md) lists every gameplay choice, its source,
+> and a grade from A (perfect match) to F.** The versions tuned for shared-screen play are on `main`.
+
 # Relive: vintage multiplayer games on a shared screen
 
 Old multiplayer classics rebuilt in C and raylib for one screen and 1-6 gamepads. Alone you play against a bot; two or more
@@ -6,7 +9,7 @@ people play each other, without bots.
 | Game | Original | Here |
 |---|---|---|
 | **Pong** (Atari, 1972) | 2 paddles, no CPU | 1v1 as on the board; teams of 2v1 up to 3v3 with paddles in staggered columns |
-| **Empire II** (PLATO, 1973) | up to 50 ships, one terminal each | duel, free-for-all (3, 5) or pairs (4, 6) in one sector |
+| **Empire II** (PLATO, 1973) | up to 50 ships, one terminal each | duel, free-for-all (3, 5) or teams (4, 6) in 8 x 8 sectors, with a terminal for each player |
 | **Maze War** (Imlac, 1974) | one display per player | split screen, original maze and rules |
 
 ![Empire II](docs/img/empire.png)
@@ -30,11 +33,12 @@ build/relive
 ```
 
 `--window` starts in a window. `ctest --test-dir build` runs the tests. Configure with `-DRELIVE_APP=OFF` if you only want
-the tests and the play-testing tools, which need no raylib.
+the tests, which need no raylib.
 
 ## Controls
 
 Named after the PS3 pad. In the lobby: X joins, O leaves, L1/R1 change seat (and so team), left/right pick the game, Triangle toggles player colours, START plays.
+Pong is played to 11. Empire II and Maze War never end: press START to pause, then SELECT for the lobby.
 If a gamepad disappears during a match, the game pauses until it is back.
 
 | | Pong | Empire II | Maze War |
@@ -44,7 +48,7 @@ If a gamepad disappears during a match, the game pauses until it is back.
 | O | | bow thruster | turn around |
 | R1 | | torpedo (or Square) | peek right |
 | L1 | | aft thruster | peek left |
-| Triangle | | | map |
+| Triangle | | map | map |
 
 Keyboard, for testing: WASD, Space = X, X = O, F = Square, R = Triangle, Q/E = L1/R1, 1/2 = START/SELECT; and arrows,
 right Shift = X, `.` = O, `/` = Square, M = Triangle, `,`/right Ctrl = L1/R1, Enter/Backspace = START/SELECT.
@@ -59,9 +63,7 @@ If a pad is not recognised, put SDL's `gamecontrollerdb.txt` in the working dire
 
 ## Layout
 
-- `src/core`: pure game logic. `state = step(state, inputs)`, bots, scoring and quality measures. No raylib, globals or I/O.
+- `src/core`: pure game logic. `state = step(state, inputs)`, bots and scoring. No raylib, globals or I/O.
 - `src/app`: input, drawing, sound and menus. Reads states and never changes the rules.
-- `src/tools`: play-testing. `selfplay` measures any rule set, `tuning` replays every tuning step, `plot_tuning.py` draws the plots.
 - `tests`: unit tests of the core.
-- [docs/SOURCES.md](docs/SOURCES.md): what is original, what is reconstructed, what was adapted.
-- [docs/PLAYTEST.md](docs/PLAYTEST.md): the Browne & Maire measures and how tuning moved them.
+- [docs/FIDELITY.md](docs/FIDELITY.md): what is original, what is reconstructed and what is ours.

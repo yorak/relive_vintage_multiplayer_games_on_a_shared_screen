@@ -9,14 +9,6 @@ static const uint16_t MAZE_ROWS[MAZE_H] = {
 };
 static const int DX[4] = { 0, 1, 0, -1 }, DY[4] = { -1, 0, 1, 0 };
 
-// Tuned by self-play so that every crew size plays for about two minutes.
-MazeRules maze_rules(int seats) {
-    static const MazeRules RULES[MAX_SEATS + 1] = { // target, shot, bounty, spawn
-        [2] = { 9, 80, 2, 1 }, [3] = { 11, 80, 2, 1 }, [4] = { 11, 100, 0, 1 }, [5] = { 12, 110, 0, 1 }, [6] = { 12, 110, 0, 1 },
-    };
-    return RULES[clampi(seats, 2, MAX_SEATS)];
-}
-
 bool maze_wall(int x, int y) {
     return x < 0 || y < 0 || x >= MAZE_W || y >= MAZE_H || (MAZE_ROWS[y] >> (15 - x) & 1);
 }
@@ -47,32 +39,13 @@ static MazePose random_pose(uint32_t *rng) {
     }
 }
 
-// Of a few random places, the first that nobody can see, or else the last one.
-static MazePose spawn_pose(const MazeState *s, int seat, uint32_t *rng) {
-    MazePose p = random_pose(rng);
-    for (int c = 1; c < s->rules.spawn_tries; c++) {
-        bool seen = false;
-        for (int i = 0; i < s->seats; i++) {
-            if (i == seat || s->p[i].dying) continue;
-            for (int d = 0; d < 4; d++) seen |= maze_distance((MazePose){ p.x, p.y, d }, s->p[i].pose) > 0;
-        }
-        if (!seen) break;
-        p = random_pose(rng);
-    }
-    return p;
-}
-
-static int marked_player(const MazeState *s) {
-    int score[MAX_SEATS] = { 0 };
-    for (int i = 0; i < s->seats; i++) score[i] = s->p[i].score;
-    return s->rules.bounty ? clear_leader(score, s->seats, s->rules.bounty) : -1;
-}
-
-MazeState maze_init(uint32_t seed, int seats, MazeRules rules) {
-    MazeState s = { .seed = seed, .rules = rules, .rng = hash_u32(seed), .seats = clampi(seats, 2, MAX_SEATS) };
+MazeState maze_init(uint32_t seed, int seats) {
+    MazeState s = { .seed = seed, .rng = hash_u32(seed), .seats = clampi(seats, 2, MAX_SEATS),
+                    .shooter = -1, .victim = -1 };
     for (int i = 0; i < s.seats; i++) {
         s.p[i].killer = -1;
         s.p[i].pose = random_pose(&s.rng);
+        s.p[i].top_view = true;
     }
     return s;
 }
@@ -87,25 +60,28 @@ static uint32_t keys(const Pad *p) {
 
 static MazePlayer moved(MazePlayer p, int n) {
     const MazePose q = maze_ahead(p.pose, n);
-    if (!maze_wall(q.x, q.y)) p.pose = q;
+    if (!maze_wall(q.x, q.y)) { p.pose = q; p.top_view = false; }
     return p;
 }
 
-// The original reads one key at a time; peeking holds everything else.
+// The original reads one key at a time. Peeking and the map hold everything else.
 static MazePlayer steer(MazePlayer p, uint32_t k) {
     const uint32_t pressed = k & ~p.held;
     const uint32_t move = k & (BTN_UP | BTN_DOWN);
+    const uint32_t released = p.held & ~k;
     p.held = k;
-    p.top_view = k & BTN_TRIANGLE;
     if (p.peek) {
-        if (!(k & (p.peek < 0 ? BTN_L1 : BTN_R1))) p.peek = 0;
+        if (!(k & (p.peek < 0 ? BTN_L1 : BTN_R1))) { p.peek = 0; p.top_view = false; }
         return p;
     }
+    if (k & BTN_TRIANGLE) { p.top_view = true; return p; }
+    if (released & BTN_TRIANGLE) p.top_view = false;
     if (pressed & (BTN_L1 | BTN_R1)) {
         const MazePose q = maze_ahead(p.pose, 1);
         if (!maze_wall(q.x, q.y)) p.peek = pressed & BTN_L1 ? -1 : 1;
         return p;
     }
+    if (pressed & (BTN_LEFT | BTN_RIGHT | BTN_CIRCLE)) p.top_view = false;
     if (pressed & BTN_LEFT) p.pose = turned(p.pose, -1);
     else if (pressed & BTN_RIGHT) p.pose = turned(p.pose, 1);
     else if (pressed & BTN_CIRCLE) p.pose = turned(p.pose, 2);
@@ -121,7 +97,6 @@ static MazePlayer steer(MazePlayer p, uint32_t k) {
 
 MazeState maze_step(MazeState s, const Pads *in) {
     s.events = 0;
-    if (maze_summary(&s).over) return s;
     s.tick++;
 
     uint32_t fired = 0;
@@ -130,31 +105,32 @@ MazeState maze_step(MazeState s, const Pads *in) {
         const uint32_t k = keys(&in->seat[i]);
         if (p->dying) {
             p->held = k;
-            if (--p->dying == 0) p->pose = spawn_pose(&s, i, &s.rng);
+            if (--p->dying == 0) p->pose = random_pose(&s.rng);
             continue;
         }
-        if (k & ~p->held & BTN_CROSS && !p->peek) fired |= 1u << i;
+        if (k & ~p->held & BTN_CROSS && !p->peek && !(k & BTN_TRIANGLE)) fired |= 1u << i;
         *p = steer(*p, k);
     }
 
     // A shot targets everyone in view and is judged two seconds later from the
     // place and direction it was fired from.
-    const int marked = marked_player(&s);
     for (int i = 0; i < s.seats; i++) {
         MazePlayer *p = &s.p[i];
         for (int v = 0; v < s.seats; v++) {
             MazeShot *shot = &p->shot[v];
             if (v == i || s.p[v].dying) { shot->ticks = 0; continue; }
             if (shot->ticks && --shot->ticks == 0 && maze_distance(shot->from, s.p[v].pose)) {
-                p->score += v == marked ? 2 : 1;
-                p->kills++;
+                p->score += 1;
                 s.p[v].deaths++;
+                s.shooter = i;
+                s.victim = v;
                 s.p[v].killer = i;
                 s.p[v].dying = MAZE_DEATH_TICKS;
                 s.p[v].peek = 0;
+                s.p[v].top_view = false;
                 s.events |= EV_KILL;
             } else if (!shot->ticks && fired >> i & 1 && maze_distance(p->pose, s.p[v].pose)) {
-                *shot = (MazeShot){ s.rules.shot_ticks, p->pose };
+                *shot = (MazeShot){ MAZE_SHOT_TICKS, p->pose };
                 s.events |= EV_FIRE;
             }
         }
@@ -163,14 +139,12 @@ MazeState maze_step(MazeState s, const Pads *in) {
 }
 
 Summary maze_summary(const MazeState *s) {
-    Summary r = { .teams = s->seats, .target = s->rules.target };
+    Summary r = { .teams = s->seats, .winner = -1 };
     for (int i = 0; i < s->seats; i++) {
         r.team_of[i] = i;
         r.score[i] = s->p[i].score;
-        r.eval[i] = clampf((float)s->p[i].score / (float)r.target, 0, 1);
-        if (s->p[i].dying) r.idle |= 1u << i;
     }
-    return summary_finish(r, s->tick, MAZE_CAP);
+    return r;
 }
 
 // ---- Bot -------------------------------------------------------------------

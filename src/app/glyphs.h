@@ -1,4 +1,4 @@
-// Character sets of the original machines. See docs/SOURCES.md.
+// Character sets of the original machines. See docs/FIDELITY.md.
 #ifndef GLYPHS_INCLUDED
 #define GLYPHS_INCLUDED
 #include <stdint.h>

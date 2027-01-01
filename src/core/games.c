@@ -2,11 +2,11 @@
 
 const GameInfo GAMES[GAME_COUNT] = {
     [GAME_PONG] = { "PONG", "1972", "Avoid missing ball for high score",
-        "Stick or d-pad: move paddle", PONG_HZ, 120 },
-    [GAME_EMPIRE] = { "EMPIRE II", "1973", "Newtonian starships, splash torpedoes",
-        "Stick: set course   X: aft thruster   O: bow thruster   R1 / Square: torpedo", EMPIRE_HZ, 120 },
+        "Stick or d-pad: move paddle", PONG_HZ },
+    [GAME_EMPIRE] = { "EMPIRE II", "1973", "Starships with momentum in 8 x 8 sectors",
+        "Stick: set course   X: aft thruster   O: bow thruster   R1 / Square: torpedo   Triangle: map", EMPIRE_HZ },
     [GAME_MAZE] = { "MAZE WAR", "1974", "Hunt them down before they do the same to you",
-        "D-pad: move, turn   O: about-face   L1 / R1: peek   X: fire   Triangle: map", MAZE_HZ, 120 },
+        "D-pad: move, turn   O: about-face   L1 / R1: peek   X: fire   Triangle: map", MAZE_HZ },
 };
 
 // Dispatch once, here, and nowhere else.
@@ -16,18 +16,10 @@ const GameInfo GAMES[GAME_COUNT] = {
     case GAME_MAZE: MAZE; break; \
     default: PONG; break; }
 
-GameRules game_rules(GameId id, int seats) {
-    GameRules r = { 0 };
-    const struct { GameId id; } g = { id };
-    DISPATCH(&g, r.pong = pong_rules(seats), r.empire = empire_rules(seats), r.maze = maze_rules(seats))
-    return r;
-}
-
-GameState game_init(GameId id, uint32_t seed, int seats, const GameRules *rules) {
+GameState game_init(GameId id, uint32_t seed, int seats) {
     GameState s = { .id = id };
-    const GameRules r = rules ? *rules : game_rules(id, seats);
-    DISPATCH(&s, s.as.pong = pong_init(seed, seats, r.pong), s.as.empire = empire_init(seed, seats, r.empire),
-             s.as.maze = maze_init(seed, seats, r.maze))
+    DISPATCH(&s, s.as.pong = pong_init(seed, seats), s.as.empire = empire_init(seed, seats),
+             s.as.maze = maze_init(seed, seats))
     return s;
 }
 
@@ -63,9 +55,4 @@ uint32_t game_tick(const GameState *s) {
 int game_seats(const GameState *s) {
     DISPATCH(s, return s->as.pong.seats, return s->as.empire.seats, return s->as.maze.seats)
     return 0;
-}
-
-float flow_next_skill(float skill, bool humans_won, float margin) {
-    const float step = 0.04f + 0.12f * clampf(margin, 0, 1);
-    return clampf(skill + (humans_won ? step : -step), 0.15f, 0.95f);
 }

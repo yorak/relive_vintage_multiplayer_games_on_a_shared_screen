@@ -19,17 +19,13 @@ enum { // Things that happened during the last step; the app maps them to sound.
 typedef struct { float lx, ly, rx, ry; uint32_t held; } Pad; // sticks in -1..1, y down
 typedef struct { Pad seat[MAX_SEATS]; } Pads;
 
-// Game-independent view of a match, used by the metrics, HUD and menus.
+// Game-independent view of a match, used by the menus.
 typedef struct {
     int teams;
     int team_of[MAX_SEATS];
     int score[MAX_SEATS];   // per team
-    float eval[MAX_SEATS];  // per team, 0..1 progress towards winning
-    int target;
-    bool over;
-    bool timed_out;         // ended by the clock and not by reaching the target
+    bool over;              // only Pong ever ends
     int winner;             // team, or -1
-    uint32_t idle;          // bit per seat: player currently cannot act
 } Summary;
 
 static inline uint32_t hash_u32(uint32_t x) {
@@ -43,9 +39,4 @@ static inline uint32_t rng_next(uint32_t *s) { *s += 0x9e3779b9U; return hash_u3
 static inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-// The index leading all others by at least `margin` (1 or more), or -1.
-int clear_leader(const int *score, int count, int margin);
-
-// Marks the match as ended: by target if someone reached it, else by the clock.
-Summary summary_finish(Summary s, uint32_t tick, uint32_t cap);
 #endif

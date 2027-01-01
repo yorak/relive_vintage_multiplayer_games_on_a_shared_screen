@@ -16,7 +16,6 @@ typedef struct {
     int people;
     int device[MAX_SEATS];      // seats 0..crew-1 are in play; -1: the lone player's bot
     bool colour;
-    float skill;                // of the bot
     GameState state;            // in the lobby: a bot demo of the selected game
     float clock;                // seconds spent on this screen
     double debt;                // simulation time owed
@@ -25,7 +24,7 @@ typedef struct {
     Pads latch;                 // buttons seen since the last simulation step
 } App;
 
-static const float COUNTDOWN_SECONDS = 2.5f, REMATCH_SECONDS = 8;
+static const float COUNTDOWN_SECONDS = 2.5f, BOT_SKILL = 0.5f;
 
 static int crew_of(const App *a) { return a->people < 2 ? 2 : a->people; }
 
@@ -50,7 +49,7 @@ static App enter(App a, Screen screen) {
 }
 
 static App deal(App a, Screen screen) {
-    a.state = game_init(a.game, hash3((uint32_t)time(NULL), a.matches++, 0), crew_of(&a), NULL);
+    a.state = game_init(a.game, hash3((uint32_t)time(NULL), a.matches++, 0), crew_of(&a));
     return enter(a, screen);
 }
 
@@ -104,13 +103,6 @@ static Cast cast_of(const App *a) {
     return c;
 }
 
-// The bot gets harder when the lone player wins and easier when they lose.
-static float adapted_skill(const App *a) {
-    const Summary s = game_summary(&a->state);
-    if (a->people != 1 || s.winner < 0) return a->skill;
-    return flow_next_skill(a->skill, a->device[s.winner] >= 0, fabsf(s.eval[0] - s.eval[1]));
-}
-
 static App simulate(App a, float dt) {
     const double step = 1.0 / GAMES[a.state.id].hz;
     const bool demo = a.screen == LOBBY;
@@ -126,15 +118,13 @@ static App simulate(App a, float dt) {
         a.debt -= step;
         Pads in = a.latch;
         for (int i = 0; i < crew; i++) {
-            if (demo || a.device[i] < 0) in.seat[i] = game_bot(&a.state, i, demo ? 0.6f : a.skill);
+            if (demo || a.device[i] < 0) in.seat[i] = game_bot(&a.state, i, BOT_SKILL);
             else a.latch.seat[i].held = device_read(a.device[i]).held;
         }
         a.state = game_step(&a.state, &in);
         if (!demo) sound_play(a.state.id, game_events(&a.state));
-        if (!game_summary(&a.state).over) continue;
-        if (demo) return deal(a, LOBBY);
-        a.skill = adapted_skill(&a);
-        return enter(a, RESULT);
+        if (a.screen == RESULT || !game_summary(&a.state).over) continue;
+        return demo ? deal(a, LOBBY) : enter(a, RESULT);
     }
     return a;
 }
@@ -148,8 +138,7 @@ static App update(App a, float dt) {
     a.clock += dt;
     if (a.screen == PLAY && missing_seat(&a) >= 0) a = enter(a, PAUSED); // nobody plays for them
     if (a.screen == COUNTDOWN && a.clock > COUNTDOWN_SECONDS) a = enter(a, PLAY);
-    if (a.screen == RESULT && a.clock > REMATCH_SECONDS) a = deal(a, COUNTDOWN);
-    if (a.screen == LOBBY || a.screen == PLAY) a = simulate(a, dt);
+    if (a.screen != COUNTDOWN && a.screen != PAUSED) a = simulate(a, dt);
     return a;
 }
 
@@ -186,21 +175,12 @@ static void draw_lobby(const App *a) {
     if (!a->people) say(448, 1, "or Space / right Shift on a keyboard");
 }
 
-static void draw_result(const App *a) {
-    const Summary s = game_summary(&a->state);
-    const Cast c = cast_of(a);
-    char names[96] = "";
-    for (int i = 0; i < crew_of(a); i++)
-        if (s.winner >= 0 && s.team_of[i] == s.winner)
-            snprintf(names + strlen(names), sizeof names - strlen(names), "%s%s", *names ? " + " : "", seat_name(&c, i));
-    say(170, 4, s.winner < 0 ? "Draw" : TextFormat("%s win%s", names, strchr(names, '+') ? "" : "s"));
-    say(260, 1, TextFormat("rematch in %d     START now     SELECT lobby", (int)ceilf(REMATCH_SECONDS - a->clock)));
-}
-
 static float draw_menu(const App *a) { // returns how much to darken the game behind it
     switch (a->screen) {
     case LOBBY: draw_lobby(a); return 0.88f;
-    case RESULT: draw_result(a); return 0.7f;
+    case RESULT: // Pong's attract mode goes on behind it
+        say(488, 1, "START new game     SELECT lobby");
+        return 0.001f;
     case PAUSED: {
         const int gone = missing_seat(a);
         say(170, 4, "Paused");
@@ -210,7 +190,7 @@ static float draw_menu(const App *a) { // returns how much to darken the game be
     case COUNTDOWN:
         say(150, 6, TextFormat("%d", (int)ceilf(COUNTDOWN_SECONDS - a->clock)));
         say(290, 1, GAMES[a->game].controls);
-        say(320, 1, TextFormat("first to %d", game_summary(&a->state).target));
+        say(320, 1, a->game == GAME_PONG ? TextFormat("first to %d", PONG_TARGET) : "No end and no winner: START, then SELECT to stop");
         return 0.6f;
     default: return 0;
     }
@@ -222,6 +202,9 @@ static void present(const App *a, Panels *p, Rectangle screen, const RenderTextu
     const Cast c = cast_of(a);
     const bool plato = a->state.id == GAME_EMPIRE;
     if (plato) {
+        const int n = game_seats(&a->state), cols = empire_columns(n), pitch = 512 + TERMINAL_GAP;
+        const int w = cols * pitch - TERMINAL_GAP, h = (n + cols - 1) / cols * pitch - TERMINAL_GAP;
+        if (p->game.w != w || p->game.h != h) { panel_close(p->game); p->game = panel_open(w, h); }
         BeginTextureMode(p->game.dots);
         ClearBackground(BLANK);
         draw_empire(&a->state.as.empire, &c);
@@ -251,7 +234,7 @@ static int shot(int n, char **v, Panels *p) {
     App a = { .screen = PLAY, .game = (GameId)clampi(atoi(v[0]), 0, GAME_COUNT - 1), .people = clampi(atoi(v[1]), 0, MAX_SEATS), .colour = n > 6 };
     for (int i = 0; i < MAX_SEATS; i++) a.device[i] = i < a.people ? i : -1;
     if (!a.people) a.screen = LOBBY;
-    a.state = game_init(a.game, 7, crew_of(&a), NULL);
+    a.state = game_init(a.game, 7, crew_of(&a));
     for (int t = 0; t < atoi(v[2]) * GAMES[a.game].hz && !game_summary(&a.state).over; t++) {
         Pads in = { 0 };
         for (int i = 0; i < crew_of(&a); i++) in.seat[i] = game_bot(&a.state, i, 0.6f);
@@ -282,12 +265,12 @@ int main(int argc, char **argv) {
         SetGamepadMappings(db);
         UnloadFileText(db);
     }
-    Panels panels = { panel_open(), panel_open() };
+    Panels panels = { panel_open(512, 512), panel_open(DOTS_W, DOTS_H) };
     int status = 0;
     if (picture) status = shot(argc - 2, argv + 2, &panels);
     else {
         sound_open();
-        App a = { .skill = 0.45f, .device = { -1, -1, -1, -1, -1, -1 } };
+        App a = { .device = { -1, -1, -1, -1, -1, -1 } };
         a = deal(a, LOBBY);
         while (!WindowShouldClose()) {
             a = update(a, GetFrameTime());

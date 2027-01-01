@@ -35,8 +35,8 @@ void plato_centred(Pen p, const char *s, Color c) {
     plato_text(p, s, c);
 }
 
-Panel panel_open(void) {
-    Panel p = { .dots = LoadRenderTexture(DOTS_W, DOTS_H) };
+Panel panel_open(int w, int h) {
+    const Panel p = { .w = w, .h = h, .dots = LoadRenderTexture(w, h) };
     return p;
 }
 
@@ -47,30 +47,30 @@ void panel_close(Panel p) {
 
 // Whole dots when they nearly fill the screen; otherwise enlarge to the next whole size and
 // let the filter shrink it a little, so that all dots look equally wide.
-static float zoom(Rectangle screen) {
-    const float k = fminf(screen.width / DOTS_W, screen.height / DOTS_H), whole = floorf(k);
+static float zoom(const Panel *p, Rectangle screen) {
+    const float k = fminf(screen.width / (float)p->w, screen.height / (float)p->h), whole = floorf(k);
     return whole >= 0.9f * k ? whole : k;
 }
 
 Panel panel_enlarge(Panel p, Rectangle screen) {
-    const int times = (int)ceilf(zoom(screen));
-    if (p.enlarged.texture.width != DOTS_W * times) {
+    const int times = (int)ceilf(zoom(&p, screen));
+    if (p.enlarged.texture.width != p.w * times) {
         if (p.enlarged.id) UnloadRenderTexture(p.enlarged);
-        p.enlarged = LoadRenderTexture(DOTS_W * times, DOTS_H * times);
+        p.enlarged = LoadRenderTexture(p.w * times, p.h * times);
         SetTextureFilter(p.enlarged.texture, TEXTURE_FILTER_BILINEAR);
     }
     BeginTextureMode(p.enlarged);
     ClearBackground(BLANK);
     BeginBlendMode(BLEND_ALPHA_PREMULTIPLY);
-    DrawTexturePro(p.dots.texture, (Rectangle){ 0, 0, DOTS_W, -DOTS_H },
-                   (Rectangle){ 0, 0, (float)(DOTS_W * times), (float)(DOTS_H * times) }, (Vector2){ 0 }, 0, WHITE);
+    DrawTexturePro(p.dots.texture, (Rectangle){ 0, 0, (float)p.w, (float)-p.h },
+                   (Rectangle){ 0, 0, (float)(p.w * times), (float)(p.h * times) }, (Vector2){ 0 }, 0, WHITE);
     EndBlendMode();
     EndTextureMode();
     return p;
 }
 
 void panel_show(const Panel *p, Rectangle screen) {
-    const float k = zoom(screen), w = DOTS_W * k, h = DOTS_H * k;
+    const float k = zoom(p, screen), w = (float)p->w * k, h = (float)p->h * k;
     const Texture2D t = p->enlarged.texture;
     BeginBlendMode(BLEND_ALPHA_PREMULTIPLY);
     DrawTexturePro(t, (Rectangle){ 0, 0, (float)t.width, (float)-t.height },

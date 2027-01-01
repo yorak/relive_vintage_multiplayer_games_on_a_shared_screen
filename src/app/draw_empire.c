@@ -1,14 +1,15 @@
 #include "draw.h"
 #include <math.h>
-#include <stdio.h>
 #include <string.h>
 
-// Everything here is in PLATO dots, on or off. Title and message lines above, readouts at
-// the sides in the wording of Empire III.
-enum { SIDE = (DOTS_W - EMPIRE_W) / 2, TOP = DOTS_H - EMPIRE_H, HEADINGS = 16 };
+// One PLATO terminal for each player, laid out like Empire III's and in dots that are on or
+// off. As in Empire II a terminal shows the sector its ship is in, and nothing beyond.
+enum { PANEL = 512, TOP = PANEL - EMPIRE_SECTOR_H, COLUMN = EMPIRE_SECTOR_W, HEADINGS = 16 };
 
-static void dot(int x, int y, Color c) {
-    if (x > SIDE && x < SIDE + EMPIRE_W && y > TOP && y < DOTS_H) DrawRectangle(x, y, 1, 1, c);
+typedef struct { int x, y; } Port; // top left corner of a sector window on the canvas
+
+static void dot(Port p, int x, int y, Color c) {
+    if (x >= 0 && x < EMPIRE_SECTOR_W && y > 0 && y < EMPIRE_SECTOR_H) DrawRectangle(p.x + x, p.y + y, 1, 1, c);
 }
 
 static bool inked(const ShipSprite *s, float x, float y) {
@@ -17,7 +18,7 @@ static bool inked(const ShipSprite *s, float x, float y) {
 }
 
 // The terminal could only show loaded characters, so ships turn in steps.
-static void ship_at(const ShipSprite *s, int x, int y, float heading, Color c) {
+static void ship_at(Port p, const ShipSprite *s, int x, int y, float heading, Color c) {
     const float a = roundf(heading * HEADINGS / 360) * 2 * PI / HEADINGS, co = cosf(a), si = sinf(a);
     for (int dy = -15; dy < 15; dy++)
         for (int dx = -15; dx < 15; dx++) {
@@ -26,87 +27,117 @@ static void ship_at(const ShipSprite *s, int x, int y, float heading, Color c) {
                 const float px = (float)dx + 0.25f + 0.5f * (float)(k & 1), py = (float)dy + 0.25f + 0.5f * (float)(k >> 1);
                 hits += inked(s, px * co - py * si, px * si + py * co);
             }
-            if (hits >= 2) dot(x + dx, y + dy, c);
+            if (hits >= 2) dot(p, x + dx, y + dy, c);
         }
 }
 
-static void ship(const EmpireState *s, const Cast *c, int seat) {
+static Port sector_of(Vec v) { return (Port){ (int)v.x / EMPIRE_SECTOR_W, (int)v.y / EMPIRE_SECTOR_H }; }
+
+// Where something is in the window that shows `sector`, across the edges of the universe too.
+static Port seen(Port sector, Vec at) {
+    const Vec middle = { ((float)sector.x + 0.5f) * EMPIRE_SECTOR_W, ((float)sector.y + 0.5f) * EMPIRE_SECTOR_H }, d = empire_delta(middle, at);
+    return (Port){ (int)floorf(d.x) + EMPIRE_SECTOR_W / 2, (int)floorf(d.y) + EMPIRE_SECTOR_H / 2 };
+}
+
+static bool near_window(Port at, int margin) {
+    return at.x > -margin && at.y > -margin && at.x < EMPIRE_SECTOR_W + margin && at.y < EMPIRE_SECTOR_H + margin;
+}
+
+static void ship(Port p, Port sector, const EmpireState *s, const Cast *c, int seat) {
     const EmpireShip *v = &s->ship[seat];
     const int team = empire_team(s, seat);
-    if (v->respawn || (v->grace && s->tick / 8 % 2)) return;
+    const Port at = seen(sector, v->pos);
+    if (v->respawn || !near_window(at, 0)) return;
     const Color ink = tinted(c, team, PLASMA);
-    for (int ix = -1; ix <= 1; ix++) // ghosts, so that crossing an edge looks continuous
-        for (int iy = -1; iy <= 1; iy++) {
-            const int x = SIDE + (int)v->pos.x + ix * EMPIRE_W, y = TOP + (int)v->pos.y + iy * EMPIRE_H;
-            if (x < SIDE - 40 || y < TOP - 30 || x > SIDE + EMPIRE_W + 40 || y > DOTS_H + 30) continue;
-            ship_at(&PLATO_SHIPS[team], x, y, v->heading, ink);
-            if (v->thrust) {
-                const float a = v->heading * DEG2RAD, back = v->thrust > 0 ? -1 : 1, r = 14 + (float)(s->tick / 3 % 4);
-                for (int k = 0; k < 3; k++) dot(x + (int)(back * (r + 2 * (float)k) * cosf(a)), y - (int)(back * (r + 2 * (float)k) * sinf(a)), ink);
-            }
-            if (ix || iy) continue;
-            const int gap = PLATO_SHIPS[team].w / 2 + 4;
-            const int lx = x + gap > SIDE + EMPIRE_W - 9 ? x - gap - 8 : x + gap, ly = clampi(y - 8, TOP + 1, DOTS_H - 14);
-            plato_text((Pen){ (float)lx, (float)ly, 1 }, TextFormat("%d", seat + 1), ink); // its object number
-            if (c->colour && v->damage >= 1)
-                plato_centred((Pen){ (float)x, (float)clampi(y - 28, TOP + 1, DOTS_H - 16), 1 }, TextFormat("%d%%", (int)v->damage), ink);
-        }
+    ship_at(p, &PLATO_SHIPS[team], at.x, at.y, v->heading, ink);
+    const int gap = PLATO_SHIPS[team].w / 2 + 4; // its object number
+    plato_text((Pen){ (float)(p.x + (at.x + gap > EMPIRE_SECTOR_W - 9 ? at.x - gap - 8 : at.x + gap)), (float)(p.y + clampi(at.y - 8, 1, EMPIRE_SECTOR_H - 14)), 1 },
+               TextFormat("%d", seat + 1), ink);
 }
 
-static void readout(const EmpireState *s, const Cast *c, int seat) {
-    const EmpireShip *v = &s->ship[seat];
-    const int team = empire_team(s, seat), thrust = v->thrust > 0 ? 9 : v->thrust < 0 ? -5 : 0; // Empire III's 9 : 5
-    const Color ink = tinted(c, team, PLASMA);
-    Pen p = { seat % 2 ? SIDE + EMPIRE_W + 1 : 0, (float)(TOP + 4 + seat / 2 * 158), 1 };
-    const int x = (int)p.x, y = (int)p.y;
-#define ROW(...) (plato_text(p, TextFormat(__VA_ARGS__), ink), p.y += 16)
-    ROW("%-5s%5s", seat_name(c, seat), v->respawn ? "lost" : "");
-    ROW("%s", EMPIRE_RACES[team].name);
-    ROW("KILLS %4d", v->kills);
-    ROW("VX  %6d", (int)v->vel.x);
-    ROW("VY  %6d", (int)-v->vel.y);
-    ROW("THR %6d", thrust);
-    ROW("DIR %6d", (int)v->heading);
-    ROW("DMG %5d%%", v->respawn ? 100 : (int)v->damage);
-#undef ROW
-    DrawRectangle(x, y + 132, 80, 1, ink);
-    DrawRectangle(x, y + 133, (int)(80 * (v->respawn ? 0 : 1 - v->damage / 100)), 6, ink);
-}
-
-static void blast(const EmpireState *s, int i) {
-    const EmpireBlast *b = &s->blast[i];
+static void blast(Port p, Port sector, const EmpireBlast *b, uint32_t seed) {
+    const Port at = seen(sector, b->pos);
+    if (!b->ticks || !near_window(at, EMPIRE_SPLASH)) return;
     const float life = (float)b->ticks / (EMPIRE_BLAST_TICKS * (b->big ? 2.0f : 1.0f)), grown = 1 - life;
-    const int x = SIDE + (int)b->pos.x, y = TOP + (int)b->pos.y;
     for (uint32_t k = 0; k < (b->big ? 160u : 48u); k++) {
-        const float a = unit(hash3((uint32_t)i, k, 3)) * 2 * PI, r = sqrtf(unit(hash3((uint32_t)i, k, 4))) * grown * s->rules.splash * (b->big ? 1.3f : 0.9f);
-        if (unit(hash3((uint32_t)i, k, 5)) < life * 1.5f) dot(x + (int)(cosf(a) * r), y + (int)(sinf(a) * r), PLASMA);
+        const float a = unit(hash3(seed, k, 3)) * 2 * PI, r = sqrtf(unit(hash3(seed, k, 4))) * grown * EMPIRE_SPLASH;
+        if (unit(hash3(seed, k, 5)) < life * 1.5f) dot(p, at.x + (int)(cosf(a) * r), at.y + (int)(sinf(a) * r), PLASMA);
     }
-    for (int k = 0; k < 40; k++) // the reach of the splash
-        dot(x + (int)(cosf((float)k * PI / 20) * grown * s->rules.splash), y + (int)(sinf((float)k * PI / 20) * grown * s->rules.splash), PLASMA);
 }
+
+static void window(Port p, const EmpireState *s, const Cast *c, int seat) {
+    const Port sector = sector_of(s->ship[seat].pos);
+    for (int i = 0; i < EMPIRE_BLASTS; i++) blast(p, sector, &s->blast[i], (uint32_t)i);
+    for (int i = 0; i < EMPIRE_TORPS; i++) {
+        const Port at = seen(sector, s->torp[i].pos);
+        if (!s->torp[i].ticks || !near_window(at, 2)) continue;
+        for (int k = -1; k <= 1; k++) { dot(p, at.x + k, at.y, PLASMA); dot(p, at.x, at.y + k, PLASMA); }
+    }
+    for (int i = 0; i < s->seats; i++) ship(p, sector, s, c, i);
+}
+
+static void sensors(Port p, const EmpireState *s, const Cast *c) { // the map: all 8 x 8 sectors
+    for (int k = 1; k < EMPIRE_SECTORS; k++)
+        for (int i = 0; i < EMPIRE_SECTOR_H; i += 8) {
+            dot(p, k * EMPIRE_SECTOR_W / EMPIRE_SECTORS, i, PLASMA);
+            dot(p, i, k * EMPIRE_SECTOR_H / EMPIRE_SECTORS, PLASMA);
+        }
+    for (int i = 0; i < s->seats; i++)
+        if (!s->ship[i].respawn)
+            plato_text((Pen){ (float)(p.x + clampi((int)s->ship[i].pos.x / EMPIRE_SECTORS - 4, 1, EMPIRE_SECTOR_W - 9)), (float)(p.y + clampi((int)s->ship[i].pos.y / EMPIRE_SECTORS - 8, 1, EMPIRE_SECTOR_H - 16)), 1 },
+                       TextFormat("%d", i + 1), tinted(c, empire_team(s, i), PLASMA));
+}
+
+static void terminal(Port o, const EmpireState *s, const Cast *c, int seat) {
+    const EmpireShip *v = &s->ship[seat];
+    const EmpireRace *race = &EMPIRE_RACES[empire_team(s, seat)];
+    const Port p = { o.x, o.y + TOP };
+    Pen line = { (float)o.x, (float)o.y, 1 };
+#define WRITE(...) (plato_text(line, TextFormat(__VA_ARGS__), PLASMA), line.y += 16)
+    line.x += 232;
+    plato_text(line, TextFormat("%s of the %s", seat_name(c, seat), race->name), tinted(c, empire_team(s, seat), PLASMA));
+    line = (Pen){ (float)o.x, (float)o.y + 17, 1 };
+    if (s->fallen >= 0) {
+        if (s->slayer < 0) WRITE("ALL:%s was lost", seat_name(c, s->fallen));
+        else WRITE("ALL:%s destroyed %s", seat_name(c, s->slayer), seat_name(c, s->fallen));
+    }
+    line = (Pen){ (float)o.x, (float)o.y + 33, 1 };
+    for (int t = 0; t < s->teams; t++) { // three teams fit on a line
+        if (t == 3) { line.x = (float)o.x; line.y += 15; }
+        plato_text(line, TextFormat("%s %d", EMPIRE_RACES[t].name, s->score[t]), PLASMA);
+        line.x += 136;
+    }
+    DrawRectangle(o.x, o.y + 16, PANEL, 1, PLASMA);
+    DrawRectangle(o.x, p.y, PANEL, 1, PLASMA);
+    DrawRectangle(o.x + COLUMN, p.y, 1, EMPIRE_SECTOR_H, PLASMA);
+
+    const int x = o.x + COLUMN + 1, cx = x + 35, cy = o.y + 117;
+    line = (Pen){ (float)x, (float)o.y + 65, 1 };
+    WRITE("  Id%d", seat + 1);
+    DrawRectangle(cx, cy - 36, 1, 73, PLASMA); // a cross through the middle of the universe, and our place
+    DrawRectangle(x, cy, 72, 1, PLASMA);
+    const int mx = x + (int)(v->pos.x * 66 / EMPIRE_W), my = cy - 36 + (int)(v->pos.y * 67 / EMPIRE_H);
+    DrawRectangle(mx, my, 6, 1, PLASMA); DrawRectangle(mx, my + 5, 6, 1, PLASMA);
+    DrawRectangle(mx, my, 1, 6, PLASMA); DrawRectangle(mx + 5, my, 1, 6, PLASMA);
+    line.y = (float)o.y + 161;
+    WRITE("%4d,%4d", (int)v->pos.x, EMPIRE_H - (int)v->pos.y);
+    WRITE("VX %4d", (int)v->vel.x);
+    WRITE("VY %4d", (int)-v->vel.y);
+    DrawRectangle(x - 1, o.y + 222, 74, 2, PLASMA);
+    line.y = (float)o.y + 225;
+    WRITE("KILLS%4d", v->kills);
+    WRITE("THR %3d", v->thrust > 0 ? race->aft : v->thrust < 0 ? -race->fwd : 0);
+    WRITE("DIR %3d", (int)v->heading);
+    WRITE("SET %3d", ((int)roundf(v->course) + 360) % 360);
+    WRITE("DMG %3d%%", v->respawn ? 100 : (int)v->damage);
+#undef WRITE
+    if (v->sensors) sensors(p, s, c);
+    else window(p, s, c, seat);
+}
+
+int empire_columns(int seats) { return seats < 4 ? seats : seats == 4 ? 2 : 3; }
 
 void draw_empire(const EmpireState *s, const Cast *c) {
-    char line[128] = "";
-    for (int t = 0; t < s->rules.teams; t++)
-        snprintf(line + strlen(line), sizeof line - strlen(line), "%s%s %d", t ? "    " : "", EMPIRE_RACES[t].name, s->score[t]);
-    plato_centred((Pen){ DOTS_W / 2, 0, 1 }, line, PLASMA);
-    plato_text((Pen){ SIDE + 1, 0, 1 }, TextFormat("first to %d", s->rules.target), PLASMA);
-    if (s->fallen >= 0) {
-        const char *who = TextFormat("%s of the %s", seat_name(c, s->fallen), EMPIRE_RACES[empire_team(s, s->fallen)].name);
-        plato_text((Pen){ SIDE + 1, 16, 1 }, s->slayer < 0 ? TextFormat("ALL: %s destroyed", who) :
-                   TextFormat("ALL: %s destroyed %s", seat_name(c, s->slayer), who), PLASMA);
-    }
-    DrawRectangle(SIDE, 16, EMPIRE_W, 1, PLASMA);
-    DrawRectangle(0, TOP, DOTS_W, 1, PLASMA);
-    DrawRectangle(SIDE, TOP, 1, EMPIRE_H, PLASMA);
-    DrawRectangle(SIDE + EMPIRE_W, TOP, 1, EMPIRE_H, PLASMA);
-    for (int i = 0; i < EMPIRE_BLASTS; i++)
-        if (s->blast[i].ticks) blast(s, i);
-    for (int i = 0; i < EMPIRE_TORPS; i++) {
-        if (!s->torp[i].ticks) continue;
-        const int x = SIDE + (int)s->torp[i].pos.x, y = TOP + (int)s->torp[i].pos.y;
-        const Color ink = tinted(c, empire_team(s, s->torp[i].owner), PLASMA);
-        for (int k = -2; k <= 2; k++) { dot(x + k, y, ink); dot(x, y + k, ink); }
-    }
-    for (int i = 0; i < s->seats; i++) { ship(s, c, i); readout(s, c, i); }
+    const int cols = empire_columns(s->seats);
+    for (int i = 0; i < s->seats; i++) terminal((Port){ i % cols * (PANEL + TERMINAL_GAP), i / cols * (PANEL + TERMINAL_GAP) }, s, c, i);
 }

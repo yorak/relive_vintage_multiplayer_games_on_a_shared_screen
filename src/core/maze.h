@@ -1,5 +1,5 @@
 // Maze (Imlac PDS-1, MIT 1974). Mechanics follow Greg Thompson's MAZE.3 listing;
-// one step is one 40 Hz display sync. See docs/SOURCES.md.
+// one step is one 40 Hz display sync. See docs/FIDELITY.md.
 #ifndef MAZE_INCLUDED
 #define MAZE_INCLUDED
 #include "core.h"
@@ -10,7 +10,6 @@ enum {
     MAZE_DEATH_TICKS = 80,     // the victim waits 80 syncs before re-entering
     MAZE_BLAST_TICKS = 60,     // others see "explosion to last 1 1/2 sec"
     MAZE_REPEAT_FIRST = 8, MAZE_REPEAT_NEXT = 3,
-    MAZE_CAP = 360 * MAZE_HZ,
 };
 enum { NORTH, EAST, SOUTH, WEST };
 
@@ -22,29 +21,21 @@ typedef struct {
     int peek;                   // -1 left, 1 right, 0 none
     int dying;                  // ticks left of the explosion
     int killer;                 // seat that shot us last
-    int score, kills, deaths;
+    int score, deaths;
     int repeat;                 // ticks until a held move key repeats
-    bool top_view;
+    bool top_view;              // on joining, until the first move, and while the map key is held
     uint32_t held;
     MazeShot shot[MAX_SEATS];   // our pending shots, one per victim
 } MazePlayer;
 
-typedef struct {                // what tuning may touch
-    int target;                 // kills to win; the original had no end
-    int shot_ticks;
-    int bounty;                 // shooting someone this far in the lead counts double; 0: never
-    int spawn_tries;            // 1: anywhere, as in 1974; more: the best hidden of n places
-} MazeRules;
-
 typedef struct {
     uint32_t seed, tick, events, rng;
-    MazeRules rules;
     int seats;
     MazePlayer p[MAX_SEATS];
+    int shooter, victim;        // of the last hit, marked ! and * in the score list; -1: none yet
 } MazeState;
 
-MazeRules maze_rules(int seats);                  // tuned by self-play, see docs/PLAYTEST.md
-MazeState maze_init(uint32_t seed, int seats, MazeRules rules);
+MazeState maze_init(uint32_t seed, int seats);
 MazeState maze_step(MazeState s, const Pads *in);
 Summary maze_summary(const MazeState *s);
 Pad maze_bot(const MazeState *s, int seat, float skill);

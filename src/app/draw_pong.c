@@ -26,14 +26,14 @@ static void score(Raster r, int value, float x) {
 
 void draw_pong(const PongState *s, const Cast *c, Rectangle screen) {
     const Rectangle tube = fitted(screen, 4.0f / 3);
-    const Raster r = { tube, tube.width / (float)(pong_right_edge(s->seats) - PONG_LEFT), tube.height / PONG_LINES };
+    const Raster r = { tube, tube.width / (float)(PONG_RIGHT - PONG_LEFT), tube.height / PONG_LINES };
     for (int y = 0; y < PONG_LINES; y += 8) box(r, PONG_NET_X + 1, (float)y, 1, 4, WHITE);
     score(r, s->score[0], PONG_NET_X - 72);
     score(r, s->score[1], PONG_NET_X + 32);
-    for (int i = 0; i < s->seats; i++) {
+    for (int i = 0; i < s->seats && !pong_summary(s).over; i++) { // the attract mode has no paddles
         const float x = (float)pong_pad_x(i);
-        box(r, x, (float)(int)s->pad_y[i], PONG_PAD_W, (float)pong_pad_height(s, i), tinted(c, i, WHITE));
-        if (s->serve_wait) // who is who, only while the ball is away
+        box(r, x, (float)(int)s->pad_y[i], PONG_PAD_W, PONG_PAD_H, tinted(c, i, WHITE));
+        if (s->serve_wait && s->seats > 2) // who is who, only while the ball is away
             plato_centred((Pen){ roundf(tube.x + (x + 2 - PONG_LEFT) * r.sx), tube.y + tube.height - roundf(tube.height / 16), fmaxf(1, floorf(tube.height / 512)) },
                           seat_name(c, i), tinted(c, i, GRAY));
     }
