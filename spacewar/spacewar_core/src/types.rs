@@ -102,7 +102,7 @@ pub enum Entity {
     },
 }
 
-/// Historic PDP-1 table size (`nob = 30`).
+/// Table size. The PDP-1 has 24: its `nob = 30` is octal.
 pub const NUM_SLOTS: usize = 30;
 pub type EntityTable = [Entity; NUM_SLOTS];
 

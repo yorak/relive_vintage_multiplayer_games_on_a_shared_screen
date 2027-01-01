@@ -104,7 +104,7 @@ in a 960×960 window. Under Wayland the window stays 960×960.
   Needle/Wedge outlines, and distinct tints.
 - Player `p` permanently owns entity slot `p` during a round. Torpedoes allocate
   only from `player_count..30`, never another player's reserved slot.
-- The historic 30-entry entity table is retained. Two players have 28 shared
+- The entity table has 30 entries. The original has 24: its `nob=30` is octal. Two players have 28 shared
   slots, four have 26, and eight have 22. Heavy synchronized firing can exhaust
   the shared pool; failed allocation does not consume ammunition or overwrite
   ships. This is an intentional first-version limitation, not unlimited ammo.
