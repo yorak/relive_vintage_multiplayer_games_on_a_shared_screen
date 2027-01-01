@@ -97,7 +97,7 @@ pub enum Entity {
         age: u8,
         duration: u8,
         rng: u16,
-        /// Player who owns this explosion (0 or 1), for tint colouring.
+        /// Player who owns this explosion, for tint colouring.
         owner: u8,
     },
 }
@@ -116,10 +116,23 @@ pub const CW_CW: u8 = 1 << 2;
 pub const CW_FIRE: u8 = 1 << 1;
 pub const CW_THRUST: u8 = 1 << 0;
 
+/// Maximum number of local players supported by the multiplayer extension.
+pub const MAX_PLAYERS: usize = 8;
+pub type Scores = [u16; MAX_PLAYERS];
+
+/// Four control bits per player. The classic game uses only the first two.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Controls {
-    pub p1: u8,
-    pub p2: u8,
+    pub words: [u8; MAX_PLAYERS],
+}
+
+impl Controls {
+    pub const fn from_two(p1: u8, p2: u8) -> Self {
+        let mut words = [0; MAX_PLAYERS];
+        words[0] = p1;
+        words[1] = p2;
+        Self { words }
+    }
 }
 
 /// Sense switches SW1..SW6 (see §6.4 of the spec).
@@ -148,6 +161,42 @@ pub enum Tint {
     Default = 0,
     /// Pink-magenta centre, purple halo, warm-pink decay.
     Pink = 1,
+    Green = 2,
+    Cyan = 3,
+    Yellow = 4,
+    Orange = 5,
+    Purple = 6,
+    White = 7,
+}
+
+impl Tint {
+    pub const fn for_player(player: u8) -> Self {
+        match player {
+            0 => Self::Default,
+            1 => Self::Pink,
+            2 => Self::Green,
+            3 => Self::Cyan,
+            4 => Self::Yellow,
+            5 => Self::Orange,
+            6 => Self::Purple,
+            _ => Self::White,
+        }
+    }
+
+    /// RGB colour at the requested intensity, scaled exactly like the
+    /// original two palette entries. Used by additional multiplayer tints.
+    pub const fn rgb(self, intensity: u32) -> (u32, u32, u32) {
+        match self {
+            Self::Default => (intensity * 180 / 255, intensity * 210 / 255, intensity),
+            Self::Pink => (intensity, intensity * 80 / 255, intensity * 220 / 255),
+            Self::Green => (intensity * 70 / 255, intensity, intensity * 110 / 255),
+            Self::Cyan => (intensity * 70 / 255, intensity, intensity),
+            Self::Yellow => (intensity, intensity * 220 / 255, intensity * 50 / 255),
+            Self::Orange => (intensity, intensity * 120 / 255, intensity * 40 / 255),
+            Self::Purple => (intensity * 180 / 255, intensity * 80 / 255, intensity),
+            Self::White => (intensity, intensity, intensity),
+        }
+    }
 }
 
 //

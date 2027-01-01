@@ -160,10 +160,7 @@ impl RawDisplay {
     /// Deposit a 5-pixel cross at `(px, py)`.
     fn deposit_cross(&mut self, px: usize, py: usize, intensity: u8) {
         let i = intensity as u32;
-        let (r, g, b) = match self.tint {
-            Tint::Default => ((i * 180) / 255, (i * 210) / 255, i),
-            Tint::Pink    => (i, (i * 80) / 255, (i * 220) / 255),
-        };
+        let (r, g, b) = self.tint.rgb(i);
 
         // Centre at full intensity.
         self.blit(px, py, r, g, b);

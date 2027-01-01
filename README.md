@@ -21,9 +21,22 @@ cargo install --git https://codeberg.org/sbechet/spacewar spacewar_softbuffer   
 spacewar
 ```
 
-Opens fullscreen. Title screen shows controls — press any key to play.
+Opens fullscreen with a square playfield and black bars at the sides; the
+minifb frontends also accept `--windowed`. The title screen shows the
+controls — press any key or controller button to play.
 Escape returns to the title, Escape again quits.
 First to **10 points** wins the match.
+
+## Local 2–8 player extension
+
+This checkout also contains `spacewar_multiplayer`, a separate frontend with a
+pre-match lobby, keyboard fallback, `gilrs` joystick hotplug support, per-player
+colours, and last-ship-standing rounds. The classic `spacewar` binary and its
+original two-player flow remain available.
+
+See [MULTIPLAYER.md](MULTIPLAYER.md) for controls, architecture, build details,
+and the distinction between this faithful 4.8 (1963) recreation and the exact
+1962 3.1 release.
 
 ## Controls
 
@@ -36,6 +49,13 @@ First to **10 points** wins the match.
 | Hyperspace     | **X+C** together   | **J+L** / **←+→**  |
 
 Same physical positions on AZERTY and QWERTY — no remapping needed.
+
+The minifb frontend also reads gamepads, alongside the keyboard. The first two
+controllers to press a button become player 1 and player 2; unplugging one
+frees its place. D-pad or left stick rotates, R2 or D-pad up thrusts, South
+(Cross) fires, North (Triangle) is hyperspace and Select works like
+Escape. On a sideways Wii Remote: D-pad, 1 thrust, 2 fire, A/B hyperspace,
+- for Escape. Off-centre and jittery sticks are compensated, see [MULTIPLAYER.md](MULTIPLAYER.md#worn-sticks).
 
 ## Sense switches (F1–F8)
 
@@ -79,6 +99,8 @@ spacewar_raw          no_std + alloc       Lightweight raw-dot Display proxy
 spacewar_music        std                  cpal audio backend for spacewar_synth
 spacewar_music_c64    no_std + alloc       SID chip backend for spacewar_synth
 spacewar_frontend     no_std + alloc       Game loop, HUD, title/game-over screens
+spacewar_desktop      std                  Fullscreen window + gamepad input for the minifb bins
+spacewar_multiplayer  std                  2–8 player lobby frontend (bin: spacewar-multiplayer)
 spacewar_minifb       std (bin: spacewar)  minifb desktop backend (Linux/Windows)
 spacewar_softbuffer   std (bin: spacewar)   softbuffer + winit backend (cross-platform)
 ```

@@ -97,7 +97,7 @@ impl WindowBackend for Backend {
         if self.is_down(KeyCode::KeyL) || self.is_down(KeyCode::ArrowRight) { p2 |= CW_CW; }
         if self.is_down(KeyCode::KeyI) || self.is_down(KeyCode::ArrowUp)    { p2 |= CW_THRUST; }
         if self.is_down(KeyCode::KeyK) || self.is_down(KeyCode::ArrowDown)  { p2 |= CW_FIRE; }
-        Controls { p1, p2 }
+        Controls::from_two(p1, p2)
     }
 
     fn read_sense(&self) -> u8 { self.sense_sw }

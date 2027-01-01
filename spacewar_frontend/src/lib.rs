@@ -24,7 +24,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use spacewar_core::{
-    Controls, Display, Framebuffer, Game, Tint, NUM_SLOTS,
+    Controls, Display, Framebuffer, Game, Tint, MAX_PLAYERS, NUM_SLOTS,
 };
 #[cfg(feature = "music")]
 use spacewar_core::{Entity, EntityTable, FP_ONE, SW5_STAR_WARP};
@@ -62,6 +62,8 @@ pub trait WindowBackend {
     fn any_key_pressed(&self) -> bool;
     fn f8_toggled(&mut self) -> bool;
     fn wait_next_frame(&mut self) -> u32;
+    /// Lines for the title screen about controls only this backend has.
+    fn title_notes(&self) -> &[&str] { &[] }
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -87,8 +89,8 @@ const TITLE_BG: u32      = 0x0002_0504;
 // ─────────────────────────────────────────────────────────────────────
 
 fn max_plots_per_frame() -> usize {
-    let base = 2 * spacewar_core::outline::SHAPE_VERTICES_MAX
-        + 2 * 16 + 20
+    let base = MAX_PLAYERS * spacewar_core::outline::SHAPE_VERTICES_MAX
+        + MAX_PLAYERS * 16 + 20
         + (NUM_SLOTS - 2) + (NUM_SLOTS - 2) * 10 + 2;
     #[cfg(feature = "stars")]
     { base + spacewar_core::stars::STARS.len() }
@@ -112,7 +114,7 @@ fn draw_centered(buf: &mut [u32], w: usize, font: &FbFont, y: usize, text: &str,
     x
 }
 
-fn draw_title_screen_static(buf: &mut [u32], w: usize, h: usize) {
+fn draw_title_screen_static(buf: &mut [u32], w: usize, h: usize, notes: &[&str]) {
     buf.iter_mut().for_each(|p| *p = TITLE_BG);
     let bold = FbFont::bold_8x8();
     let font = FbFont::regular_8x8();
@@ -159,6 +161,10 @@ fn draw_title_screen_static(buf: &mut [u32], w: usize, h: usize) {
     for (i, (k, d)) in sw_right.iter().enumerate() {
         font.draw_str(buf, w, xr, y4+24+i*16, k, COL_KEY, None);
         font.draw_str(buf, w, xr+40, y4+24+i*16, d, COL_TEXT, None);
+    }
+    for (i, note) in notes.iter().enumerate() {
+        let (font, colour) = if i == 0 { (&bold, COL_HEADING) } else { (&font, COL_TEXT) };
+        draw_centered(buf, w, font, y4 + 128 + i * 20, note, colour);
     }
     draw_rule(buf, w, &font, h-140, 200, 760, COL_SEPARATOR);
     draw_centered(buf, w, &font, h-80, "ESC to quit", COL_DIM);
@@ -241,7 +247,7 @@ fn draw_hud(buf: &mut [u32], w: usize, h: usize, game: &Game, sense_sw: u8, musi
 #[cfg(feature = "music")]
 fn detect_audio_events(
     sender: &FxSender, before: &EntityTable, after: &EntityTable,
-    prev_s: &[u16;2], new_s: &[u16;2], sw: u8,
+    prev_s: &[u16; MAX_PLAYERS], new_s: &[u16; MAX_PLAYERS], sw: u8,
 ) {
     for i in 0..NUM_SLOTS {
         match (&before[i], &after[i]) {
@@ -263,7 +269,7 @@ fn detect_audio_events(
             _ => {}
         }
     }
-    if new_s[0]>prev_s[0] || new_s[1]>prev_s[1] { sender.push(AudioEvent::ScorePoint); }
+    if (0..MAX_PLAYERS).any(|i| new_s[i] > prev_s[i]) { sender.push(AudioEvent::ScorePoint); }
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -308,7 +314,7 @@ pub struct GameRunner {
     music_muted: bool,
     #[cfg(feature = "music")]
     prev_entities: EntityTable,
-    prev_scores: [u16; 2],
+    prev_scores: [u16; MAX_PLAYERS],
 }
 
 impl GameRunner {
@@ -345,7 +351,7 @@ impl GameRunner {
             music_muted: false,
             #[cfg(feature = "music")]
             prev_entities: init_entities,
-            prev_scores: [0; 2],
+            prev_scores: [0; MAX_PLAYERS],
         }
     }
 
@@ -366,7 +372,7 @@ impl GameRunner {
             Phase::TitleInit => {
                 #[cfg(feature = "music")]
                 if let Some(ref mp) = self.music { mp.set_music_muted(false); }
-                draw_title_screen_static(&mut self.title_buf, self.w, self.h);
+                draw_title_screen_static(&mut self.title_buf, self.w, self.h, backend.title_notes());
                 self.phase = Phase::Title;
             }
             Phase::Title => {
@@ -417,7 +423,7 @@ impl GameRunner {
                 if let Some(winner) = self.game.match_winner {
                     let mut fs = self.prev_scores;
                     fs[winner as usize] = fs[winner as usize].saturating_add(1);
-                    self.phase = Phase::GameOverInit { winner, scores: fs };
+                    self.phase = Phase::GameOverInit { winner, scores: [fs[0], fs[1]] };
                 }
                 self.prev_scores = self.game.scores;
             }
@@ -442,6 +448,8 @@ impl GameRunner {
                 plot_ship(&mut self.display, ws, wc, cy, go_angle, SC, wt);
                 plot_ship(&mut self.display, ls, lc, cy, go_angle.wrapping_neg(), SC, lt);
 
+                // Compose the picture first; it would erase text drawn earlier.
+                self.display.end_frame();
                 draw_game_over(self.display.buffer_mut(), self.w, self.h, go_frame, winner, scores);
                 backend.present(self.display.buffer());
                 backend.wait_next_frame();

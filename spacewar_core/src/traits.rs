@@ -22,6 +22,12 @@ pub trait Display {
     /// `intensity = 0` means extinct; `255` means maximum brightness.
     fn plot(&mut self, x: Fp, y: Fp, intensity: u8);
 
+    /// A dot already plotted at `(x, y)` this frame got there by moving
+    /// `(dx, dy)` since the previous one.  Displays that simulate an
+    /// afterglow can use this to join the trail between the two frames; it
+    /// does not light a new dot.  Ignored by default.
+    fn trail(&mut self, _x: Fp, _y: Fp, _dx: Fp, _dy: Fp, _intensity: u8) {}
+
     /// Called once at the end of each frame.  Typical use: present the
     /// composed framebuffer to the screen.
     fn end_frame(&mut self);

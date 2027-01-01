@@ -21,4 +21,5 @@ phosphor  = ["spacewar_frontend/phosphor"]
 [dependencies]
 minifb            = "0.28"
 spacewar_core     = { path = "../spacewar_core", default-features = false }
+spacewar_desktop  = { path = "../spacewar_desktop" }
 spacewar_frontend = { path = "../spacewar_frontend", default-features = false }

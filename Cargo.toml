@@ -6,13 +6,15 @@ members = [
     "spacewar_synth",
     "spacewar_music",
     "spacewar_frontend",
+    "spacewar_desktop",
     "spacewar_minifb",
+    "spacewar_multiplayer",
     "spacewar_softbuffer",
 ]
 # spacewar_music_c64 requires the mos toolchain (rust-mos + mos-hardware).
 # Build it explicitly: cargo build -p spacewar_music_c64 --target mos-c64-none
 exclude = ["spacewar_music_c64"]
-default-members = ["spacewar_minifb"]
+default-members = ["spacewar_minifb", "spacewar_multiplayer"]
 resolver = "2"
 
 [workspace.package]
@@ -32,6 +34,7 @@ repository = "https://codeberg.org/sbechet/spacewar"
 #   spacewar_music        std, cpal audio backend for spacewar_synth
 #   spacewar_music_c64    no_std+alloc, SID chip backend for spacewar_synth
 #   spacewar_frontend     no_std+alloc, shared game loop / HUD / screens
+#   spacewar_desktop      std, fullscreen window + gamepads for minifb bins
 #   spacewar_minifb       std, minifb desktop backend      (bin: spacewar)
 #   spacewar_softbuffer   std, softbuffer+winit backend     (bin: spacewar)
 # ─────────────────────────────────────────────────────────────────────

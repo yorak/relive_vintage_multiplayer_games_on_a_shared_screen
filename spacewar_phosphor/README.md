@@ -14,7 +14,7 @@ embedded backend can bypass it and implement `Display` directly.
 
 ```
 spacewar_core  ──Display.plot──▶  spacewar_phosphor  ──buffer()──▶  backend
-   (no_std)                         (fade + bloom)                   (minifb)
+   (no_std)                         (decay + compose)                (minifb)
 ```
 
 The core knows nothing about windows, framebuffers or keyboards. It
@@ -41,79 +41,75 @@ ship exiting on the right reappears on the left. This behaviour is
 mandatory and reproduced by the core; the coordinate → pixel
 mapping is handled here.
 
-The P7 phosphor has a persistence of 0.2 to 0.5 seconds. This is
-what produces the trails behind ships and the flickering halo of the
-central star. Without it, the essential visual feel of the game is
-lost.
+The P7 phosphor produces the trails behind ships and the soft light
+around the central star. Without it, the essential visual feel of the
+game is lost.
 
 ---
 
 ## P7 phosphor simulation
 
-P7 is a **two-component** phosphor: a fast blue emitter and a slow
-yellow-green one. A freshly lit point flashes blue-white, then
-collapses to an amber core before extinction — exactly as seen in
-photographs of the original hardware.
+Photographs of a running Type 30 show two things at once: bright, soft
+blue-white dots for what is being drawn now, and a smooth green ribbon
+behind anything that moves. P7 really has two layers, so the simulation
+keeps two energies per pixel, RGB with 8 fractional bits:
 
-### Differential fade
+| Layer | Shape of one dot | Blending | Decay per frame |
+|-------|------------------|----------|-----------------|
+| flash | bright core (radius 3 px) and faint halo (7 px) | maximum | ×0.60 |
+| glow  | wide patch (9 px) | towards a ceiling | ×0.957 (half-life 0.6 s) |
 
-Each call to `fade()` (once per frame) applies a multiplicative
-decay per channel:
+A small constant loss is subtracted as well, so tails end in black.
 
-| Channel | Factor | Approx. half-life |
-|---------|--------|-------------------|
-| R / G   | ×31/32 | ~800 ms (slow, yellow-green) |
-| B       | ×13/16 | ~100 ms (fast, blue) |
+- The **maximum** keeps the overlapping dots of a ship outline crisp.
+- The **ceiling** makes the patches that a ship leaves in successive
+  frames level out into an even ribbon. A ship crossing more than about
+  20 pixels per frame, or a torpedo, leaves separate patches.
 
-These values are not specified in the PDP-1 source — they were
-calibrated empirically to reproduce the historical visual feel.
+Kernels are round, `(1 - d²/R²)^k`, precomputed in integers.
 
-### 9 × 9 bloom
+A dim blue **ember** (slow blue tail) decays together with the glow. It
+keeps the background stars, which are redrawn only every 12 frames, from
+turning green or going dark. Strong glow covers it, so ships leave no
+ghost outlines.
 
-Each `plot()` call deposits a **bloom** of 81 pixels (1 centre +
-80 halo) around the point. The halo is spread across 4 Chebyshev
-rings with decreasing intensity:
+`end_frame()` clears the output and composes the layers. Flash hides the
+glow below it, otherwise blue-white dots would turn green. Text and HUD
+written through `buffer_mut()` must therefore be drawn after
+`end_frame()`, every frame; the next `end_frame()` erases them.
 
-```
-Ring 1 → b      (8 pixels)
-Ring 2 → 3b/4   (16 pixels)
-Ring 3 → b/2    (24 pixels)
-Ring 4 → b/4    (32 pixels)
-```
+All tuning values are constants at the top of `src/lib.rs`.
 
 ### Colours (Tint)
 
-The `Display` trait exposes `set_tint()`, used by the core to
-distinguish the two players:
-
-| Tint    | Centre                      | Halo                    | Decay        |
-|---------|-----------------------------|-------------------------|--------------|
-| Default | blue-white `(180, 210, 255)`| pure blue, 4 rings      | → amber (P7) |
-| Pink    | magenta `(255, 80, 220)`    | purple `(100, 0, B)`    | → warm pink  |
+| Tint    | Flash | Glow |
+|---------|-------|------|
+| Default | blue-white core `(180, 210, 255)`, blue halo | P7 green `(70, 165, 45)` |
+| others  | `Tint::rgb`, core slightly whitened | the same hue, darker |
 
 ---
 
 ## Performance — sparse active pixel list
 
-A 960 × 960 buffer holds 921 600 pixels, but in a typical Spacewar
-frame only ~80 000 are non-black. Scanning the entire buffer would
-waste memory bandwidth on ~840 000 zero-reads.
+Only lit pixels are stored: their indices, without duplicates, and their
+energies in parallel dense arrays. A per-pixel map gives the position of
+a pixel in those arrays. Pixels join when charged to a visible level
+(2 of 255) and leave when they fall below it.
 
-The phosphor maintains a **sparse list** (`Vec<u32>`) of indices of
-currently lit pixels. A pixel is added when it transitions from
-black to lit (in `blit` / `blit_blue_only`), and removed when
-`fade()` decays it back to zero. Result: `fade()` visits only the
-pixels that need work — typically **×10** fewer than a full scan.
-The list self-compacts every frame.
+Dense storage matters because decay then walks memory linearly; with a
+full-screen energy array most visits were cache misses. The remaining
+full-buffer operation is clearing the output.
 
-### Initial capacity
+`Phosphor::with_active_hint(w, h, max_plots)` pre-allocates the arrays
+from the maximum number of `plot()` calls per frame.
 
-`Phosphor::with_active_hint(w, h, max_plots)` lets the backend
-pre-allocate the list based on the maximum number of `plot()` calls
-per frame (derived from game constants: ship vertices, starfield
-size, torpedo slots…). The formula uses
-`max_plots × BLOOM_AREA × 5/4` — the ×5/4 factor absorbs the
-trail left by moving objects across a few persistence frames.
+`examples/trail.rs` renders a scripted flight to PPM files and prints
+the time per frame:
+
+```bash
+cargo run --release -p spacewar_phosphor --features spacewar_core/stars \
+    --example trail -- OUT_DIR PLAYERS FRAME...
+```
 
 ---
 
@@ -132,17 +128,7 @@ game.tick(Default::default(), &mut phosphor);
 ```
 
 No `unsafe`, no dependencies beyond `spacewar_core`. `no_std` with
-`alloc` for `Vec` allocations; fade and bloom are pure integer
-arithmetic.
-
----
-
-## Exported constants
-
-| Constant            | Value | Meaning |
-|---------------------|------:|---------|
-| `BLOOM_AREA`        |    81 | Pixels per `plot()` (1 centre + 80 halo) |
-| `RG_PERSIST_FRAMES` |    76 | Frames for an R=180 pixel to reach zero (×31/32) |
+`alloc` for `Vec` allocations; everything is integer arithmetic.
 
 ---
 
@@ -152,13 +138,18 @@ arithmetic.
 cargo test -p spacewar_phosphor
 ```
 
-Fade brings a white pixel to black. Active list compacts after
-extinction. `blit` / `blit_blue_only` track pixels correctly. Bloom
-covers at least half the 9 × 9. Full fade cycle empties the active
-list. `blit_blue_only` preserves R/G and uses max for B.
+They cover: fading fully to black, a consistent active list, round dots,
+clipping at the edges, flash fading faster than glow, overlays erased by
+the next frame, `clear()`, and a gapless trail at 8 pixels per frame.
 
 ---
 
 ## License
 
 CC0 1.0 Universal (public domain).
+
+## Fast movers
+
+`Display::trail` tells the phosphor how far an outline dot moved since the
+previous frame. It adds glow (never flash) at intermediate positions at most
+6 pixels apart, so that a fast ship leaves a ribbon instead of separate bars.

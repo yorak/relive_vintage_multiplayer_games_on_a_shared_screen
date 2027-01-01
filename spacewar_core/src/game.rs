@@ -84,7 +84,8 @@ const SHIP2_INITIAL_ANGLE: Angle = 0x0000;
 
 pub struct Game {
     pub entities: EntityTable,
-    pub scores: [u16; 2],
+    pub scores: Scores,
+    pub player_count: usize,
     pub rng: Rng,
     pub restart_timer: i16, // >0 means a restart is pending
     pub scroll_x: u16,      // 0..8192 position of starfield scroll
@@ -96,8 +97,8 @@ pub struct Game {
     pub shape_wedge: ShapePoints,
     /// Frame counter, useful for backends wanting to time effects.
     pub frame: u32,
-    /// Set when a player reaches 10 points.  `Some(0)` = player 1 won,
-    /// `Some(1)` = player 2 won.  Cleared on the next `tick()`.
+    /// Set when a player reaches 10 points. The value is the zero-based
+    /// player index. Cleared when the next match is constructed.
     pub match_winner: Option<u8>,
 }
 
@@ -108,12 +109,20 @@ impl Default for Game {
 }
 
 impl Game {
+    /// Construct the unchanged classic two-player game.
     pub fn new() -> Self {
+        Self::with_player_count(2)
+    }
+
+    /// Construct a local free-for-all with 2..=MAX_PLAYERS participants.
+    pub fn with_player_count(player_count: usize) -> Self {
+        assert!((2..=MAX_PLAYERS).contains(&player_count));
         let shape_needle = decode_outline(OT1);
         let shape_wedge = decode_outline(OT2);
         let mut g = Self {
             entities: [Entity::None; NUM_SLOTS],
-            scores: [0, 0],
+            scores: [0; MAX_PLAYERS],
+            player_count,
             rng: Rng::new(),
             restart_timer: 0,
             scroll_x: 0,
@@ -130,44 +139,51 @@ impl Game {
         g
     }
 
-    /// Wipe the table and place two fresh ships in their starting corners.
+    /// Reset the current round while retaining scores and the player roster.
     pub fn reset_match(&mut self) {
         self.entities = [Entity::None; NUM_SLOTS];
-        self.entities[0] = Entity::Ship {
-            x: FP_ONE / 2,
-            y: FP_ONE / 2,
-            dx: 0,
-            dy: 0,
-            angle: SHIP1_INITIAL_ANGLE,
-            omega: 0,
-            fuel: FUEL_INITIAL,
-            torpedoes: TORPEDOES_PER_SHIP,
-            reload_timer: 0,
-            hyperspaces_left: HYPERSPACE_MAX,
-            hyperspace_cool: 0,
-            hyperspace_uncert: 0,
-            prev_control: 0,
-            shape: ShapeId::Needle,
-            flame_seed: 0xa1b2,
-        };
-        self.entities[1] = Entity::Ship {
-            x: -(FP_ONE / 2),
-            y: -(FP_ONE / 2),
-            dx: 0,
-            dy: 0,
-            angle: SHIP2_INITIAL_ANGLE,
-            omega: 0,
-            fuel: FUEL_INITIAL,
-            torpedoes: TORPEDOES_PER_SHIP,
-            reload_timer: 0,
-            hyperspaces_left: HYPERSPACE_MAX,
-            hyperspace_cool: 0,
-            hyperspace_uncert: 0,
-            prev_control: 0,
-            shape: ShapeId::Wedge,
-            flame_seed: 0xc3d4,
-        };
+        for player in 0..self.player_count {
+            self.entities[player] = Self::spawn_ship(player);
+        }
         self.restart_timer = 0;
+    }
+
+    /// Deterministic spawn state. The first two entries are byte-for-byte
+    /// compatible with the classic game; additional players use fixed points.
+    fn spawn_ship(player: usize) -> Entity {
+        let half = FP_ONE / 2;
+        let edge = FP_ONE * 3 / 4;
+        let (x, y, angle) = match player {
+            0 => (half, half, SHIP1_INITIAL_ANGLE),
+            1 => (-half, -half, SHIP2_INITIAL_ANGLE),
+            2 => (-half, half, ANGLE_HALF),
+            3 => (half, -half, ANGLE_QUARTER),
+            4 => (0, edge, ANGLE_HALF),
+            5 => (0, -edge, 0),
+            6 => (edge, 0, ANGLE_QUARTER),
+            _ => (-edge, 0, ANGLE_HALF.wrapping_add(ANGLE_QUARTER)),
+        };
+        Entity::Ship {
+            x,
+            y,
+            dx: 0,
+            dy: 0,
+            angle,
+            omega: 0,
+            fuel: FUEL_INITIAL,
+            torpedoes: TORPEDOES_PER_SHIP,
+            reload_timer: 0,
+            hyperspaces_left: HYPERSPACE_MAX,
+            hyperspace_cool: 0,
+            hyperspace_uncert: 0,
+            prev_control: 0,
+            shape: if player % 2 == 0 { ShapeId::Needle } else { ShapeId::Wedge },
+            flame_seed: match player {
+                0 => 0xa1b2,
+                1 => 0xc3d4,
+                _ => 0xa1b2u16.wrapping_add((player as u16).wrapping_mul(0x1e31)),
+            },
+        }
     }
 
     /// Execute one frame's worth of game logic.
@@ -183,24 +199,10 @@ impl Game {
 
         // 1. Update all entities. We iterate by index and mutate in place.
         for i in 0..NUM_SLOTS {
-            // Ship 2 (slot 1) and its torpedoes/re-entries/explosions are pink.
-            let tint = match &self.entities[i] {
-                Entity::None => continue,
-                Entity::Ship { .. } => {
-                    if i == 1 { Tint::Pink } else { Tint::Default }
-                }
-                Entity::Torpedo { owner, .. } => {
-                    if *owner == 1 { Tint::Pink } else { Tint::Default }
-                }
-                Entity::HyperspaceReentry { owner, .. } => {
-                    if *owner == 1 { Tint::Pink } else { Tint::Default }
-                }
-                Entity::Explosion { owner, .. } => {
-                    if *owner == 1 { Tint::Pink } else { Tint::Default }
-                }
-                _ => Tint::Default,
-            };
-            display.set_tint(tint);
+            if matches!(self.entities[i], Entity::None) {
+                continue;
+            }
+            display.set_tint(Tint::for_player(entity_owner(i, &self.entities[i])));
             match self.entities[i] {
                 Entity::None => {}
                 Entity::Ship { .. } => self.ship_update(i, controls, display),
@@ -285,7 +287,7 @@ impl Game {
             _ => return,
         };
 
-        let cw = if idx == 0 { controls.p1 } else { controls.p2 };
+        let cw = controls.words[idx];
 
         // --- (a) Hyperspace trigger: both rotate bits pressed on this
         //         frame, rising edge vs the previous frame. ---
@@ -400,6 +402,10 @@ impl Game {
             ShapeId::Wedge => &self.shape_wedge,
         };
         Self::emit_ship_outline(display, x, y, angle, shape_points);
+        let (step_x, step_y) = (sar_sym(dx, 3), sar_sym(dy, 3));
+        for_each_outline_point(x, y, angle, shape_points, |px, py| {
+            display.trail(px, py, step_x, step_y, 255);
+        });
 
         // --- (g) Engine flame ---
         if cw & CW_THRUST != 0 && fuel > 0 {
@@ -450,22 +456,7 @@ impl Game {
         angle: Angle,
         shape: &ShapePoints,
     ) {
-        let s = sin_q15(angle) as i32;
-        let c = cos_q15(angle) as i32;
-        let n = shape.count as usize;
-        for i in 0..n {
-            let (vx, vy) = shape.vertices[i];
-            let vx = vx as i32;
-            let vy = vy as i32;
-            // Rotate: (vx, vy) -> (vx*c - vy*s, vx*s + vy*c). Q15 × Q15 = Q30.
-            // Shift right 15 to get back to Q15 body units.
-            let rx = (vx.wrapping_mul(c) - vy.wrapping_mul(s)) >> 15;
-            let ry = (vx.wrapping_mul(s) + vy.wrapping_mul(c)) >> 15;
-            // rx, ry are in Q1.15 → convert to Q16.16 by shifting left 1.
-            let px = cx.wrapping_add(rx << 1);
-            let py = cy.wrapping_add(ry << 1);
-            display.plot(px, py, 255);
-        }
+        for_each_outline_point(cx, cy, angle, shape, |px, py| display.plot(px, py, 255));
     }
 
     /// Engine flame — a straight trail of dots extending rearward from
@@ -521,8 +512,9 @@ impl Game {
         ship_dx: Fp,
         ship_dy: Fp,
     ) -> bool {
-        // Find a free slot starting from index 2 (0 and 1 are the ships).
-        let slot = (2..NUM_SLOTS).find(|&i| matches!(self.entities[i], Entity::None));
+        // Player slots are reserved; only the shared tail can hold torpedoes.
+        let slot = (self.player_count..NUM_SLOTS)
+            .find(|&i| matches!(self.entities[i], Entity::None));
         let Some(slot) = slot else {
             return false;
         };
@@ -575,14 +567,10 @@ impl Game {
             // rectangular screen that point is visible and looks odd,
             // so we send each ship back to its initial position instead.
             if let Entity::Ship { x, y, dx, dy, angle, omega, .. } = &mut self.entities[idx] {
-                if idx == 0 {
-                    *x = FP_ONE / 2;
-                    *y = FP_ONE / 2;
-                    *angle = SHIP1_INITIAL_ANGLE;
-                } else {
-                    *x = -(FP_ONE / 2);
-                    *y = -(FP_ONE / 2);
-                    *angle = SHIP2_INITIAL_ANGLE;
+                if let Entity::Ship { x: sx, y: sy, angle: initial_angle, .. } = Self::spawn_ship(idx) {
+                    *x = sx;
+                    *y = sy;
+                    *angle = initial_angle;
                 }
                 *dx = 0;
                 *dy = 0;
@@ -916,8 +904,7 @@ impl Game {
                 shape: saved.shape,
                 flame_seed: self.rng.next_u16(),
             };
-            // If owner != idx (shouldn't normally happen with our scheme
-            // since ships always live in slots 0 and 1), wipe idx.
+            // Every player owns a reserved slot for the whole round.
             if owner as usize != idx {
                 self.entities[idx] = Entity::None;
             }
@@ -1075,25 +1062,28 @@ impl Game {
     // ───────────────────────────────────────────────────────────────
 
     fn check_game_over(&mut self) {
-        let alive1 = is_alive(&self.entities[0]);
-        let alive2 = is_alive(&self.entities[1]);
+        let mut alive = 0;
+        let mut survivor = None;
+        for player in 0..self.player_count {
+            if is_alive(&self.entities[player]) {
+                alive += 1;
+                survivor = Some(player);
+            }
+        }
 
-        if alive1 && alive2 {
+        // With any roster size, a round ends only when fewer than two
+        // players remain. The sole survivor scores; a draw scores nothing.
+        if alive > 1 {
             return;
         }
 
         if self.restart_timer == 0 {
-            // First frame of game-over: award the point.
-            if alive1 && !alive2 {
-                self.scores[0] = self.scores[0].saturating_add(1);
+            if let Some(player) = survivor {
+                self.scores[player] = self.scores[player].saturating_add(1);
             }
-            if alive2 && !alive1 {
-                self.scores[1] = self.scores[1].saturating_add(1);
-            }
-            // New match when either player reaches 10.
-            if self.scores[0] >= 10 || self.scores[1] >= 10 {
-                self.match_winner = if self.scores[0] >= 10 { Some(0) } else { Some(1) };
-                self.scores = [0, 0];
+            if let Some(winner) = (0..self.player_count).find(|&p| self.scores[p] >= 10) {
+                self.match_winner = Some(winner as u8);
+                self.scores = [0; MAX_PLAYERS];
             }
             self.restart_timer = RESTART_DELAY;
         }
@@ -1105,6 +1095,27 @@ impl Game {
 }
 
 // ─── Helpers (module-private) ─────────────────────────────────────────
+
+/// Call `f` with the world position of every vertex of a ship's silhouette.
+fn for_each_outline_point(
+    cx: Fp,
+    cy: Fp,
+    angle: Angle,
+    shape: &ShapePoints,
+    mut f: impl FnMut(Fp, Fp),
+) {
+    let s = sin_q15(angle) as i32;
+    let c = cos_q15(angle) as i32;
+    for &(vx, vy) in &shape.vertices[..shape.count as usize] {
+        let (vx, vy) = (vx as i32, vy as i32);
+        // Rotate: (vx, vy) -> (vx*c - vy*s, vx*s + vy*c). Q15 × Q15 = Q30.
+        // Shift right 15 to get back to Q15 body units.
+        let rx = (vx.wrapping_mul(c) - vy.wrapping_mul(s)) >> 15;
+        let ry = (vx.wrapping_mul(s) + vy.wrapping_mul(c)) >> 15;
+        // rx, ry are in Q1.15 → convert to Q16.16 by shifting left 1.
+        f(cx.wrapping_add(rx << 1), cy.wrapping_add(ry << 1));
+    }
+}
 
 /// Arithmetic right shift that rounds toward zero (symmetric), matching
 /// the PDP-1's one's-complement shift behaviour.  Two's-complement `>>`
@@ -1141,7 +1152,7 @@ fn velocity_and_pos(e: &Entity) -> (Fp, Fp, Fp, Fp) {
     }
 }
 
-/// Determine which player (0 or 1) owns an entity at slot `idx`.
+/// Determine which player owns an entity at slot `idx`.
 /// Ships use their slot index; torpedoes and hyperspace entries carry
 /// an explicit `owner` field; explosions carry one too.
 fn entity_owner(idx: usize, e: &Entity) -> u8 {
@@ -1239,7 +1250,7 @@ mod tests {
         // One tick with no fire, to initialise prev_control.
         g.tick(Controls::default(), &mut display);
         // Now rising-edge fire on player 1.
-        let ctl = Controls { p1: CW_FIRE, p2: 0 };
+        let ctl = Controls::from_two(CW_FIRE, 0);
         g.tick(ctl, &mut display);
 
         let n_torps = g
@@ -1261,7 +1272,7 @@ mod tests {
 
         // Hold fire for many frames. Only one torpedo should spawn (plus
         // none more because prev_control persists).
-        let ctl = Controls { p1: CW_FIRE, p2: 0 };
+        let ctl = Controls::from_two(CW_FIRE, 0);
         for _ in 0..20 {
             g.tick(ctl, &mut display);
         }
@@ -1281,15 +1292,131 @@ mod tests {
         g.tick(Controls::default(), &mut display);
 
         // Press CCW + CW (hyperspace).
-        let ctl = Controls {
-            p1: CW_CCW | CW_CW,
-            p2: 0,
-        };
+        let ctl = Controls::from_two(CW_CCW | CW_CW, 0);
         g.tick(ctl, &mut display);
 
         assert!(matches!(
             g.entities[0],
             Entity::HyperspaceHidden { .. } | Entity::HyperspaceReentry { .. }
         ));
+    }
+
+    #[test]
+    fn classic_spawn_is_unchanged() {
+        let g = make_game();
+        assert_eq!(g.player_count, 2);
+        assert_eq!(g.scores, [0; MAX_PLAYERS]);
+        assert!(matches!(
+            g.entities[0],
+            Entity::Ship {
+                x: FP_HALF,
+                y: FP_HALF,
+                angle: SHIP1_INITIAL_ANGLE,
+                shape: ShapeId::Needle,
+                flame_seed: 0xa1b2,
+                ..
+            }
+        ));
+        assert!(matches!(
+            g.entities[1],
+            Entity::Ship {
+                x,
+                y,
+                angle: SHIP2_INITIAL_ANGLE,
+                shape: ShapeId::Wedge,
+                flame_seed: 0xc3d4,
+                ..
+            } if x == -FP_HALF && y == -FP_HALF
+        ));
+    }
+
+    #[test]
+    fn multiplayer_spawns_only_the_requested_roster() {
+        for count in [4, 8] {
+            let g = Game::with_player_count(count);
+            assert_eq!(g.player_count, count);
+            for slot in 0..NUM_SLOTS {
+                if slot < count {
+                    assert!(matches!(g.entities[slot], Entity::Ship { .. }));
+                } else {
+                    assert!(matches!(g.entities[slot], Entity::None));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_player_gets_an_independent_control_word() {
+        let mut g = Game::with_player_count(4);
+        let mut display = NoOpDisplay;
+        g.tick(Controls::default(), &mut display);
+        let mut controls = Controls::default();
+        controls.words[2] = CW_FIRE;
+        g.tick(controls, &mut display);
+        assert!(g.entities.iter().any(|e| matches!(
+            e,
+            Entity::Torpedo { owner: 2, .. }
+        )));
+        for owner in [0, 1, 3] {
+            assert!(!g.entities.iter().any(|e| matches!(
+                e,
+                Entity::Torpedo { owner: o, .. } if *o == owner
+            )));
+        }
+    }
+
+    #[test]
+    fn all_players_can_allocate_torpedoes_outside_reserved_slots() {
+        let mut g = Game::with_player_count(4);
+        let mut display = NoOpDisplay;
+        g.tick(Controls::default(), &mut display);
+        let mut controls = Controls::default();
+        for word in &mut controls.words[..4] {
+            *word = CW_FIRE;
+        }
+        g.tick(controls, &mut display);
+        for owner in 0..4u8 {
+            assert!(g.entities[4..].iter().any(|e| matches!(
+                e,
+                Entity::Torpedo { owner: o, .. } if *o == owner
+            )));
+        }
+        assert!(g.entities[..4].iter().all(|e| matches!(e, Entity::Ship { .. })));
+    }
+
+    #[test]
+    fn multiplayer_round_continues_with_two_survivors() {
+        let mut g = Game::with_player_count(4);
+        g.entities[2] = Entity::None;
+        g.entities[3] = Entity::None;
+        g.check_game_over();
+        assert_eq!(g.restart_timer, 0);
+        assert_eq!(g.scores, [0; MAX_PLAYERS]);
+    }
+
+    #[test]
+    fn sole_survivor_scores_exactly_once() {
+        let mut g = Game::with_player_count(4);
+        for player in 1..4 {
+            g.entities[player] = Entity::None;
+        }
+        g.check_game_over();
+        assert_eq!(g.scores[0], 1);
+        assert_eq!(g.scores[1..], [0; MAX_PLAYERS - 1]);
+        let after = g.scores;
+        g.check_game_over();
+        assert_eq!(g.scores, after);
+    }
+
+    #[test]
+    #[should_panic]
+    fn rejects_too_few_players() {
+        let _ = Game::with_player_count(1);
+    }
+
+    #[test]
+    #[should_panic]
+    fn rejects_too_many_players() {
+        let _ = Game::with_player_count(MAX_PLAYERS + 1);
     }
 }
