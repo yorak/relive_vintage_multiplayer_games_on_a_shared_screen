@@ -1,0 +1,24 @@
+[package]
+name              = "spacewar_softbuffer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description       = "Faithful Rust port of the PDP-1 Spacewar! 4.8 (July 1963) — softbuffer + winit desktop frontend."
+
+[[bin]]
+name = "spacewar"
+path = "src/main.rs"
+
+[features]
+default   = ["music", "stars", "phosphor"]
+music     = ["spacewar_frontend/music"]
+stars     = ["spacewar_frontend/stars"]
+phosphor  = ["spacewar_frontend/phosphor"]
+
+[dependencies]
+winit             = "0.30"
+softbuffer        = "0.4"
+spacewar_core     = { path = "../spacewar_core", default-features = false }
+spacewar_frontend = { path = "../spacewar_frontend", default-features = false }

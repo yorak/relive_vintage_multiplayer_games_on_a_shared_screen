@@ -1,0 +1,11 @@
+[package]
+name              = "spacewar_music_c64"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description       = "Spacewar! soundtrack — SID chip backend for Commodore 64."
+
+[dependencies]
+spacewar_synth = { path = "../spacewar_synth" }
+mos-hardware   = { git = "https://github.com/mlund/mos-hardware.git", default-features = false, features = ["sid", "docs-rs"] }
