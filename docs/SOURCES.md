@@ -58,3 +58,15 @@ letter is at the top. Letters are the Imlac's strokes from `SSVCHR` in the same 
 Adapted: a kill target (the original never ended), split screen, figures enlarged in small windows, and a bar for running shots. The original gave the
 victim no warning; here you can notice it by glancing at a rival's view. With two or three players, shooting someone who leads by two counts
 double. With four or more, a shot takes 2.5 to 2.75 s.
+
+## Spacewar! (PDP-1, 1962)
+
+Not rebuilt by us: [Sébastien Béchet's Rust recreation](https://codeberg.org/sbechet/spacewar) (CC0) of version 4.8 of 24 July 1963, the last
+classic MIT version, which we extended. The PDP-1 source it follows is in [`spacewar/doc`](../spacewar/doc). It is not the 3.1 release of 1962.
+
+Original: fixed-point physics, the star's gravity, torpedoes, hyperspace with its risk, the starfield and the sense switches. Upstream's own:
+music, sound effects and the simulated phosphor.
+
+Ours: 2-8 players, with last-ship-standing rounds that reduce to the classic scoring for two, extra starting places and tints, gamepads,
+fullscreen and a reworked phosphor. The table of 30 objects is kept, so many ships share fewer torpedoes. Details:
+[spacewar/MULTIPLAYER.md](../spacewar/MULTIPLAYER.md#rules-and-architecture).

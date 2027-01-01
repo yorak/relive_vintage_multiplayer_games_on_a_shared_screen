@@ -6,20 +6,32 @@ in Rust. Fixed-point everywhere, zero `libm`, `no_std` core.
 *Two ships, a gravity well, a few stars, and a thoroughly inadvisable
 "hyperspace" button.*
 
+![Two ships, torpedoes and the star](../docs/img/spacewar.png)
+
+This is [Sébastien Béchet's recreation](https://codeberg.org/sbechet/spacewar) with
+our additions: a version for 2–8 players on one screen, fullscreen, gamepads and a
+reworked phosphor glow. It is part of [Relive](../README.md), but builds on its own
+with Cargo and shares no code with the other games there.
+
+| Program | Players | What it is |
+|---|---|---|
+| `spacewar-multiplayer` | 2–8 | everyone joins in a lobby; the last ship standing wins the round ([MULTIPLAYER.md](MULTIPLAYER.md)) |
+| `spacewar` | 2 | the classic 1963 game, with music |
+
 ## Quick start
 
+Run these in this folder, `spacewar/`. Rust 1.85 or newer; Linux also needs the
+[libraries below](#build-dependencies).
+
 ```bash
-# Desktop (minifb — Linux/Windows)
-cargo run --release
-
-# Desktop (softbuffer + winit — Linux/Windows/macOS)
-cargo run --release -p spacewar_softbuffer
-
-# Install from git (choose one)
-cargo install --git https://codeberg.org/sbechet/spacewar spacewar              # minifb
-cargo install --git https://codeberg.org/sbechet/spacewar spacewar_softbuffer    # softbuffer (Mac)
-spacewar
+cargo run --release -p spacewar_multiplayer   # 2-8 players
+cargo run --release -p spacewar               # the classic for two, Linux/Windows
+cargo run --release -p spacewar_softbuffer    # the classic for two, also macOS; keyboard only
 ```
+
+`cargo build --release` builds the first two into `target/release/`. Do not add
+`--workspace` to it: `spacewar_softbuffer` also makes a program called `spacewar`
+and can replace the classic one. `cargo test --workspace` is fine.
 
 Opens fullscreen with a square playfield and black bars at the sides; the
 minifb frontends also accept `--windowed`. The title screen shows the
@@ -29,7 +41,7 @@ First to **10 points** wins the match.
 
 ## Local 2–8 player extension
 
-This checkout also contains `spacewar_multiplayer`, a separate frontend with a
+`spacewar_multiplayer` is a separate frontend with a
 pre-match lobby, keyboard fallback, `gilrs` joystick hotplug support, per-player
 colours, and last-ship-standing rounds. The classic `spacewar` binary and its
 original two-player flow remain available.
@@ -75,9 +87,9 @@ LEDs in the bottom-left corner show the current state.
 ## Features
 
 ```bash
-cargo run --release                        # all features (default)
-cargo run --release --no-default-features  # raw display, no stars, no music
-cargo run --release --features stars       # raw + starfield
+cargo run --release -p spacewar                                          # all features (default)
+cargo run --release -p spacewar --no-default-features                  # raw display, no stars, no music
+cargo run --release -p spacewar --no-default-features --features stars # raw + starfield
 ```
 
 | Feature    | Default | Effect |
@@ -109,7 +121,7 @@ Each crate has its own README with detailed technical notes.
 
 ## Build dependencies
 
-**Linux**: `libxkbcommon-dev`, `libwayland-dev` (or X11 equivalents).
+**Linux**: `libxkbcommon-dev`, `libwayland-dev`, `libudev-dev` (gamepads), `libasound2-dev` (sound).
 **macOS**: use `spacewar_softbuffer` (`-p spacewar_softbuffer`).
 **Windows**: no extra dependencies.
 
@@ -124,7 +136,16 @@ Each crate has its own README with detailed technical notes.
 See [`build_softbuffer.md`](build_softbuffer.md) and
 [`build_minifb.md`](build_minifb.md) for prerequisites and setup.
 
-## License
+## Credits and license
 
-CC0 1.0 Universal — public domain, honouring the original authors'
-tradition.
+Rust recreation by Sébastien Béchet,
+[codeberg.org/sbechet/spacewar](https://codeberg.org/sbechet/spacewar), revision
+`81139e4`; its history is part of this repository's. CC0 1.0 Universal — public
+domain, honouring the original authors' tradition. Our additions are CC0 as well.
+See [LICENSE](LICENSE).
+
+Spacewar! was conceived in 1961 by Martin Graetz, Stephen Russell, and Wayne
+Wiitanen. It was first realized on the PDP-1 in 1962 by Stephen Russell, Peter
+Samson, Dan Edwards, and Martin Graetz, together with Alan Kotok, Steve Piner,
+and Robert A Saunders. Spacewar! is in the public domain, but this credit
+paragraph must accompany all distributed versions of the program.

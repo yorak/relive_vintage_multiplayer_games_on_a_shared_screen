@@ -12,12 +12,12 @@ Base revision: `81139e45a7b7bef0d4c6c0bcb0e85a5f35d6c5d1`
 
 ## Build
 
-The local Debian/Rust 1.85 build uses:
+On Debian 13 (Rust 1.85), from the top of this repository:
 
 ```bash
 apt-get install --no-install-recommends \
   cargo libxkbcommon-dev libwayland-dev libudev-dev libasound2-dev
-cd /home/user/Src/spacewar
+cd spacewar
 cargo test --workspace
 cargo build --release
 ```
