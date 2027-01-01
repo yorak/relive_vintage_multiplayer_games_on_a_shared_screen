@@ -64,8 +64,10 @@ static Vector2 strokes(Tube t, float x, float y, float scale, int glyph) {
     return (Vector2){ x, y };
 }
 
-static void writing(Tube t, float x, float y, float scale, const char *s) { // 8 units per character
-    for (; *s; s++, x += 8 * scale) strokes(t, x, y, scale, *s & 127);
+enum { ADVANCE = 11 }; // character pitch: the strokes of every Imlac letter add up to this
+
+static void writing(Tube t, float x, float y, float scale, const char *s) {
+    for (; *s; s++, x += ADVANCE * scale) strokes(t, x, y, scale, *s & 127);
 }
 
 // Text at pixel position (x, y) of its top left corner, `size` pixels per character.
@@ -80,7 +82,7 @@ static void opponent(Tube t, const char *name, int distance, int relative, float
     static const int EYTAB[4] = { GLYPH_AWAY, GLYPH_TOLEFT, GLYPH_EYES, GLYPH_TORIGHT };
     static const float DSTS[4] = { 0.5f, 1, 2, 3 };
     const float scale = DSTS[3 - distance / 8] * boost, floor_y = -(float)WALLS[distance];
-    writing(t, -4 * scale * (float)strlen(name), floor_y, scale, name);
+    writing(t, -ADVANCE / 2.0f * scale * (float)strlen(name), floor_y, scale, name);
     const bool eyes = relative == 2;
     strokes(t, 0, floor_y + (eyes ? 3 * scale : 0), eyes ? scale : scale / 2, EYTAB[relative]);
 }
@@ -119,7 +121,7 @@ static void viewport(const MazeState *s, const Cast *c, int seat, Rectangle r) {
     const float x = r.x + size * 0.7f, y = r.y + size * 0.6f;
     label(x, y, size * 1.5f, mine, seat_name(c, seat));
     label(x, y + size * 2.6f, size * 1.5f, mine, TextFormat("%d", me->score));
-    label(x, y + size * 5.4f, size * 0.8f, mine, TextFormat("SHOT %d", me->deaths));
+    label(x, y + size * 5.4f, size * 0.62f, mine, TextFormat("SHOT %d", me->deaths));
 
     if (me->dying) {
         BeginScissorMode((int)view.x, (int)view.y, (int)side, (int)side);
@@ -127,7 +129,7 @@ static void viewport(const MazeState *s, const Cast *c, int seat, Rectangle r) {
         EndScissorMode();
         if (me->killer >= 0) {
             const char *by = TextFormat("SHOT BY %s", seat_name(c, me->killer));
-            const float w = size * 1.4f * (float)strlen(by);
+            const float w = size * 1.4f * ADVANCE / 8 * (float)strlen(by);
             DrawRectangleRec((Rectangle){ t.cx - w / 2 - size, t.cy - size * 1.6f, w + 2 * size, size * 3 }, BLACK);
             label(t.cx - w / 2, t.cy - size * 0.9f, size * 1.4f, tinted(c, me->killer, PHOSPHOR), by);
         }
@@ -159,7 +161,8 @@ static void viewport(const MazeState *s, const Cast *c, int seat, Rectangle r) {
 }
 
 static void standings(const MazeState *s, const Cast *c, Rectangle r) {
-    const float size = r.height / 26, x = r.x + r.width / 2 - 9 * size, y = r.y + r.height / 8;
+    const float wide = 17 * ADVANCE / 8.0f; // 17 characters, in units of size
+    const float size = fminf(r.height / 26, r.width / (wide + 2)), x = r.x + (r.width - wide * size) / 2, y = r.y + r.height / 8;
     label(x, y, size, PHOSPHOR, TextFormat("FIRST TO %d", s->rules.target));
     label(x, y + size * 3, size, PHOSPHOR, "NAME  SCORE  SHOT");
     for (int i = 0; i < s->seats; i++)
