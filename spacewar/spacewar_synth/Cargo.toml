@@ -1,0 +1,7 @@
+[package]
+name              = "spacewar_synth"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description       = "Spacewar! Harmony Compiler synthesis engine — no_std, zero floating-point per-sample path."

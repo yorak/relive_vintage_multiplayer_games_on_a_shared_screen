@@ -1,0 +1,25 @@
+[package]
+name              = "spacewar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description       = "Faithful Rust port of the PDP-1 Spacewar! 4.8 (July 1963) — minifb desktop frontend."
+readme            = "../README.md"
+
+[[bin]]
+name = "spacewar"
+path = "src/main.rs"
+
+[features]
+default   = ["music", "stars", "phosphor"]
+music     = ["spacewar_frontend/music"]
+stars     = ["spacewar_frontend/stars"]
+phosphor  = ["spacewar_frontend/phosphor"]
+
+[dependencies]
+minifb            = "0.28"
+spacewar_core     = { path = "../spacewar_core", default-features = false }
+spacewar_desktop  = { path = "../spacewar_desktop" }
+spacewar_frontend = { path = "../spacewar_frontend", default-features = false }

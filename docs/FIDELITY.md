@@ -14,8 +14,8 @@ gameplay and presentation choices, where each comes from, and how well it matche
 
 A grade says how well a choice matches, not whether it is a good one. Most Fs come from fitting 1-6 people with gamepads on one screen.
 
-**In short:** Maze War is close to its source, two-player Pong is close to its circuit, and Empire II is a reconstruction in which
-no number is known to be right.
+**In short:** Maze War is close to its source, two-player Pong is close to its circuit, two-player Spacewar! follows the rules and numbers of its
+source, and Empire II is a reconstruction in which no number is known to be right.
 
 ## Sources
 
@@ -27,6 +27,8 @@ no number is known to be right.
 | **S** | `SSVCHR` in the same repository, the Imlac character set | original source code |
 | **E3** | Captures of Empire III and a play report in [Data Driven Gamer](https://datadrivengamer.blogspot.com/2019/07/games-79-80-empire-and-road-to-wizardry.html) | the **next** version, early 1974, which calls itself an "optimized" II |
 | **T** | Descriptions of Empire II in [TV Tropes](https://tvtropes.org/pmwiki/pmwiki.php/VideoGame/PLATOEmpire), [Arcade History](https://www.arcade-history.com/?n=empire-ii&page=detail&id=276526) and [Wikipedia](https://en.wikipedia.org/wiki/Empire_(1973_video_game)) | second-hand. TV Tropes and Arcade History could only be read as search result summaries |
+| **W** | [`spacewar4.8pt1.txt`](../spacewar/doc/spacewar4.8pt1.txt) and [`pt2`](../spacewar/doc/spacewar4.8pt2.txt), Spacewar! 4.8 of 24 July 1963. Numbers in it are octal | original source code |
+| **R** | Sébastien Béchet's [Rust recreation](https://codeberg.org/sbechet/spacewar) of W, which ours is built on, and [its notes](../spacewar/spacewar_core/README.md) | second-hand |
 | **-** | none: ours | |
 
 ## Pong (Atari, 1972)
@@ -122,10 +124,57 @@ is either the next version or second-hand.
 | Sound | - | F | The terminals were silent |
 | Bot for a lone player | - | E | |
 
+## Spacewar! (PDP-1, version 4.8, 1963)
+
+A program of its own, in [`spacewar/`](../spacewar/README.md). The rows on rules were compared with the source (W). Rows marked R rest on the
+notes of the recreation and were not checked again.
+
+| Choice | Source | Grade | Remark |
+|---|---|---|---|
+| 32 torpedoes, reload time, torpedo life and speed | W | A | |
+| Thrust, and fuel for about 40 s of it | W | A | One unit of fuel for each dot of the flame |
+| Gravity, and the size of the star's deadly centre | W | B | Same law and strength: 8 at the start, where full thrust is 15. Rounding differs |
+| Turning | W | B | 2 % slower, from rounding to our unit of angle |
+| Collision distance | W | A | |
+| Turning has inertia; a switch turns it off | W | A | |
+| Hyperspace: 8 jumps, 32 frames away, 64 breaking out, 128 to recharge | W | A | |
+| Hyperspace: each jump is riskier, by the original's random numbers | W, R | B | Same constants, random generator, and range of places and speeds. A ship loses its spin, which the original kept |
+| Hyperspace by holding both turn buttons | W | A | It works again as soon as it is recharged |
+| One shot for each press; a switch gives automatic fire | W | A | |
+| 24 objects at once, ships included | W | A | `nob=30` is octal. The recreation and `main` have 30 |
+| No free object: nothing is fired and the torpedo is kept | W | D | The original stopped the machine; if continued, the torpedo was lost |
+| A round is decided when a ship is gone, or both are out of torpedoes | W | B | The original noticed empty tubes only at the next press of the trigger |
+| Then 192 frames (7.4 s) more, and every ship still there scores | W | A | A late torpedo can take the point. A ship in hyperspace at that moment gets none |
+| No end, or a match of 1 to 31 rounds, with more while it is tied | W | B | `--rounds`. The original had switches on the console, and stopped the machine to show the score |
+| Starting places and directions | W | A | |
+| Falling into the star explodes the ship; with a switch on it is thrown to the corner instead | W | A | The corner was outside the round screen; here it can be seen |
+| Switches for a light star, no stars, no gravity | W | A | On F1 to F6 |
+| Torpedoes fly straight | W | A | The listing has the curving code turned off. F7 turns it on, which took a change in memory |
+| 26 frames a second | R | B | The original's speed is steady by design, but was not measured here |
+| A ship breaking out of hyperspace is drawn blinking | W | D | The original showed a single dot |
+| Explosions | W | C | Ours last longer and are drawn differently |
+| Ship outlines and the star catalogue | W, R | A | The original data |
+| Drift of the starfield | W | D | About ten times as fast as the original, where it is hardly seen |
+| Glow and trails of the screen | R | C | A simulation from photographs |
+| Square screen | - | D | The original was round |
+| Ship colours | - | F | One colour of phosphor in the original |
+| Score always on the screen | - | F | Shown in the console's lights between matches |
+| Sound effects and music | - | F | The original was silent. Only in the version for two |
+| Gamepad | - | C | The original had control boxes with the same commands |
+| **3 to 8 ships** | - | F | The original has two |
+| With 3 or more: decided when fewer than two ships are left, or all that are left are out of torpedoes | - | E | The same as the original's rule when there are two |
+| With 3 or more: starting places, all out of the same two outlines | - | E | Fixed points round the star, not all at the same distance. Nothing makes up for that |
+| With 3 or more: 24 objects are still the limit | W | E | 8 ships share 16 free objects, so a shot can fail in a big fight |
+| No bot | W | A | It takes two |
+
 ## What `main` has and this branch does not
 
 - **Pong:** faster serve, earlier speed-ups, a centred court in team play, a taller paddle for a side that is a player short.
 - **Empire:** one shared sector where everyone sees everything, torpedoes through the bow, a kill target, double points against the leader,
   damage repair, protection after respawning, respawning away from enemies.
 - **Maze War:** a kill target, double points against the leader, slower shots with 4-6 players, a bar for running shots, a sound when firing.
-- **All:** a bot that adapts to your level, match time limits, the self-play tools and the Browne & Maire measurements.
+- **Spacewar!:** first to 10 points, a point at once and a new round after 2.5 s, 30 objects, play goes on when nobody has torpedoes, and a ship thrown
+  out by the star returns to its starting place. Its flight is also far from the source: 32 times the thrust, 4 times the gravity, twice the collision
+  distance, half the star's radius, turning 1.6 times as fast, fuel that hardly runs out, and a first ship that starts at the wrong angle. All of this
+  but the 2-8 players comes from the recreation and is not balancing.
+- **All but Spacewar!:** a bot that adapts to your level, match time limits, the self-play tools and the Browne & Maire measurements.

@@ -1,0 +1,10 @@
+[package]
+name = "spacewar_phosphor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "CRT-phosphor proxy Display between spacewar_core and any raster backend"
+
+[dependencies]
+spacewar_core = { path = "../spacewar_core", default-features = false }

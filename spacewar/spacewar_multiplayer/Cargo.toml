@@ -1,0 +1,18 @@
+[package]
+name              = "spacewar_multiplayer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description       = "Local 2-8 player joystick lobby for Spacewar! 4.8"
+
+[[bin]]
+name    = "spacewar-multiplayer"
+path    = "src/main.rs"
+
+[dependencies]
+ibm437              = { version = "0.4", default-features = false, features = ["framebuffer", "regular8x8", "bold8x8"] }
+minifb              = "0.28"
+spacewar_core       = { path = "../spacewar_core", default-features = false, features = ["stars"] }
+spacewar_desktop    = { path = "../spacewar_desktop" }
+spacewar_phosphor   = { path = "../spacewar_phosphor" }

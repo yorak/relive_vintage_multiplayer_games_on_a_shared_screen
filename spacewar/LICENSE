@@ -1,0 +1,21 @@
+Spacewar! 4.8 — Rust port
+
+Written in 2025–2026.  Released to the public domain.
+
+To the extent possible under law, the author(s) have dedicated all
+copyright and related and neighbouring rights to this software to the
+public domain worldwide.  This software is distributed without any
+warranty.
+
+You should have received a copy of the CC0 Public-Domain Dedication
+along with this software.  If not, see
+<https://creativecommons.org/publicdomain/zero/1.0/>.
+
+----
+
+This work is a re-implementation of the original PDP-1 Spacewar! 4.8
+program (July 1963) by Steve "Slug" Russell, Martin "Shag" Graetz,
+Wayne Wiitanen, Peter Samson, Dan Edwards, Bob Saunders, Alan Kotok,
+Steve Piner and the MIT Tech Model Railroad Club.  The authors placed
+their original work in the public domain; this port preserves that
+status out of respect for their legacy.
